@@ -1,0 +1,934 @@
+{
+ "id": "twice-2026-12-26T23-56-42-545Z",
+ "row": {
+  "at": "2026-12-26T23:56:42.545Z",
+  "scenario": "twice",
+  "label": "claude-code/deepseek-flash",
+  "checks": {
+   "canvas_reached_page": true,
+   "milestones": true,
+   "decision_recommended": true,
+   "all_ok": true,
+   "one_new_answer": true,
+   "different_refused": true,
+   "woke": true,
+   "next_canvas": true,
+   "woke_once": true
+  },
+  "passed": true,
+  "seconds": 40,
+  "runs": [
+   "c2c921da-2097-4034-b042-a6298680ada7",
+   "737b6837-9022-4ce8-a1a4-a3ee1afbfacb"
+  ],
+  "canvases": 2,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 37484,
+   "output": 2997,
+   "cache_read": 69888,
+   "requests": 6
+  },
+  "cost_usd": 0.01526,
+  "note": ""
+ },
+ "scenario": "twice",
+ "label": "claude-code/deepseek-flash",
+ "app": "http://127.0.0.1:7482",
+ "events": {
+  "c2c921da-2097-4034-b042-a6298680ada7": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "6a6dce38-5fd4-44ee-aea1-d0e1fd901bb7",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "keyfacts_1",
+           "milestones_1",
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "With two children and a March move, the kind of home you look for decides the search area, budget and school plan. Pick one and I will build the rest of the plan around it.",
+          "title": "The home choice comes first",
+          "tone": "info"
+         },
+         {
+          "component": "KeyFacts",
+          "id": "keyfacts_1",
+          "items": [
+           {
+            "label": "Move",
+            "value": "Lisbon → Berlin"
+           },
+           {
+            "label": "When",
+            "value": "March 2027"
+           },
+           {
+            "label": "Family",
+            "value": "2 adults, 2 children"
+           }
+          ]
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "deliverables": [
+             "Home type selected",
+             "Search area and budget fixed"
+            ],
+            "due": "Now",
+            "status": "doing",
+            "title": "Choose the home type"
+           }
+          ]
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "Popular areas are competitive",
+             "May accept a smaller flat"
+            ],
+            "id": "rental_school",
+            "pros": [
+             "Short school commute for the children",
+             "Keeps the first year flexible"
+            ],
+            "summary": "Search a rental within walking distance of a school. I will put school registration and a short-term rental first, then the rest of the move.",
+            "title": "Rental near a school"
+           },
+           {
+            "cons": [
+             "Higher rent for family-sized flats",
+             "School places harder to secure"
+            ],
+            "id": "flat_centre",
+            "pros": [
+             "Short commute and city life",
+             "Good transport links"
+            ],
+            "summary": "Search a flat in central Berlin. I will plan around central districts, a compact commute and a higher rent budget.",
+            "title": "Flat in the centre"
+           },
+           {
+            "cons": [
+             "Longer school and work commutes",
+             "May need a car"
+            ],
+            "id": "house_edge",
+            "pros": [
+             "More space for a family of four",
+             "Often lower rent per square metre"
+            ],
+            "summary": "Search a house in the outer districts. I will plan around more space, a longer school commute and possibly a car.",
+            "title": "House at the edge"
+           }
+          ],
+          "question": "What kind of home should we look for in Berlin?",
+          "recommended": "rental_school",
+          "why": "With two children starting in a new city, a home within walking distance of school makes the first year calmer, and renting keeps you flexible until you know Berlin."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "> **Info: The home choice comes first**\n>\n> With two children and a March move, the kind of home you look for decides the search area, budget and school plan. Pick one and I will build the rest of the plan around it.\n\n- **Move:** Lisbon → Berlin\n- **When:** March 2027\n- **Family:** 2 adults, 2 children\n\n1. **Choose the home type** (due Now, in progress)\n   - Home type selected\n   - Search area and budget fixed\n\n**What kind of home should we look for in Berlin?**\n\n- **Rental near a school** (recommended): Search a rental within walking distance of a school. I will put school registration and a short-term rental first, then the rest of the move.\n  - Pros: Short school commute for the children; Keeps the first year flexible\n  - Cons: Popular areas are competitive; May accept a smaller flat\n- **Flat in the centre**: Search a flat in central Berlin. I will plan around central districts, a compact commute and a higher rent budget.\n  - Pros: Short commute and city life; Good transport links\n  - Cons: Higher rent for family-sized flats; School places harder to secure\n- **House at the edge**: Search a house in the outer districts. I will plan around more space, a longer school commute and possibly a car.\n  - Pros: More space for a family of four; Often lower rent per square metre\n  - Cons: Longer school and work commutes; May need a car\n\nRecommended: **Rental near a school**. With two children starting in a new city, a home within walking distance of school makes the first year calmer, and renting keeps you flexible until you know Berlin.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "c2c921da-2097-4034-b042-a6298680ada7",
+    "threadId": "visitor-686405848578cd7d9c57f7ecf4ce8b19",
+    "type": "RUN_FINISHED"
+   }
+  ],
+  "737b6837-9022-4ce8-a1a4-a3ee1afbfacb": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "efbd00de-5f7a-43a6-9f79-5e326a8335a6",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "keyfacts_1",
+           "milestones_1",
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "If either child starts grade 1 in August 2027, Berlin's regular enrolment window closed on 16 October 2026. Contact the school authority about a late place before anything else.",
+          "title": "Check grade-1 places straight away",
+          "tone": "warning"
+         },
+         {
+          "component": "KeyFacts",
+          "id": "keyfacts_1",
+          "items": [
+           {
+            "hint": "chosen",
+            "label": "Home type",
+            "value": "Rental near a school"
+           },
+           {
+            "label": "Move",
+            "value": "March 2027"
+           },
+           {
+            "label": "Family",
+            "value": "2 adults, 2 children"
+           }
+          ]
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "deliverables": [
+             "Late-registration result for each child",
+             "List of schools with open places"
+            ],
+            "due": "mid-Jan 2027",
+            "status": "doing",
+            "title": "Confirm school places and registration"
+           },
+           {
+            "deliverables": [
+             "2–3 schools chosen",
+             "Walking-area map for each"
+            ],
+            "due": "end-Jan 2027",
+            "status": "todo",
+            "title": "Shortlist schools and catchments"
+           },
+           {
+            "deliverables": [
+             "Monthly rent cap",
+             "Districts to search"
+            ],
+            "due": "early-Feb 2027",
+            "status": "todo",
+            "title": "Fix the rent budget and search area"
+           },
+           {
+            "deliverables": [
+             "Signed lease",
+             "Move-in date agreed"
+            ],
+            "due": "Feb 2027",
+            "status": "todo",
+            "title": "Find and sign a flat in the chosen catchment"
+           },
+           {
+            "deliverables": [
+             "Anmeldung done",
+             "School start date confirmed"
+            ],
+            "due": "March 2027",
+            "status": "todo",
+            "title": "Register and settle in Berlin"
+           }
+          ]
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "Fewer family-sized flats",
+             "May mean a longer walk to school or a smaller flat"
+            ],
+            "id": "up_to_1800",
+            "pros": [
+             "Keeps rent comfortable alongside two children",
+             "Easier to be approved by landlords"
+            ],
+            "summary": "I will search for smaller family flats (2–3 rooms) in outer districts near schools.",
+            "title": "Up to €1,800 warm"
+           },
+           {
+            "cons": [
+             "Popular school streets are still competitive",
+             "May need to move fast on a good flat"
+            ],
+            "id": "1800_2400",
+            "pros": [
+             "Realistic for a family of four near a school",
+             "Decent choice across most districts"
+            ],
+            "summary": "I will search for 3-room family flats within walking distance of the shortlisted schools.",
+            "title": "€1,800–2,400 warm"
+           },
+           {
+            "cons": [
+             "Higher fixed cost for the first year",
+             "Landlords often ask for higher income proof"
+            ],
+            "id": "over_2400",
+            "pros": [
+             "More space and more choice",
+             "Can target the best school streets"
+            ],
+            "summary": "I will widen the search to larger or central flats and flats right beside the best schools.",
+            "title": "€2,400–3,000 warm"
+           }
+          ],
+          "question": "What monthly rent budget should we set for the flat, including utilities and heating (warm rent)?",
+          "recommended": "1800_2400",
+          "why": "For a family of four within walking distance of a school in Berlin, €1,800–2,400 warm is the band where 3-room flats are actually available without stretching the budget."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "> **Warning: Check grade-1 places straight away**\n>\n> If either child starts grade 1 in August 2027, Berlin's regular enrolment window closed on 16 October 2026. Contact the school authority about a late place before anything else.\n\n- **Home type:** Rental near a school (chosen)\n- **Move:** March 2027\n- **Family:** 2 adults, 2 children\n\n1. **Confirm school places and registration** (due mid-Jan 2027, in progress)\n   - Late-registration result for each child\n   - List of schools with open places\n2. **Shortlist schools and catchments** (due end-Jan 2027, to do)\n   - 2–3 schools chosen\n   - Walking-area map for each\n3. **Fix the rent budget and search area** (due early-Feb 2027, to do)\n   - Monthly rent cap\n   - Districts to search\n4. **Find and sign a flat in the chosen catchment** (due Feb 2027, to do)\n   - Signed lease\n   - Move-in date agreed\n5. **Register and settle in Berlin** (due March 2027, to do)\n   - Anmeldung done\n   - School start date confirmed\n\n**What monthly rent budget should we set for the flat, including utilities and heating (warm rent)?**\n\n- **Up to €1,800 warm**: I will search for smaller family flats (2–3 rooms) in outer districts near schools.\n  - Pros: Keeps rent comfortable alongside two children; Easier to be approved by landlords\n  - Cons: Fewer family-sized flats; May mean a longer walk to school or a smaller flat\n- **€1,800–2,400 warm** (recommended): I will search for 3-room family flats within walking distance of the shortlisted schools.\n  - Pros: Realistic for a family of four near a school; Decent choice across most districts\n  - Cons: Popular school streets are still competitive; May need to move fast on a good flat\n- **€2,400–3,000 warm**: I will widen the search to larger or central flats and flats right beside the best schools.\n  - Pros: More space and more choice; Can target the best school streets\n  - Cons: Higher fixed cost for the first year; Landlords often ask for higher income proof\n\nRecommended: **€1,800–2,400 warm**. For a family of four within walking distance of a school in Berlin, €1,800–2,400 warm is the band where 3-room flats are actually available without stretching the budget.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "737b6837-9022-4ce8-a1a4-a3ee1afbfacb",
+    "threadId": "visitor-686405848578cd7d9c57f7ecf4ce8b19",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "c2c921da-2097-4034-b042-a6298680ada7": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "With two children and a March move, the kind of home you look for decides the search area, budget and school plan. Pick one and I will build the rest of the plan around it.",
+       "title": "The home choice comes first",
+       "tone": "info"
+      },
+      {
+       "component": "KeyFacts",
+       "items": [
+        {
+         "label": "Move",
+         "value": "Lisbon → Berlin"
+        },
+        {
+         "label": "When",
+         "value": "March 2027"
+        },
+        {
+         "label": "Family",
+         "value": "2 adults, 2 children"
+        }
+       ]
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "deliverables": [
+          "Home type selected",
+          "Search area and budget fixed"
+         ],
+         "due": "Now",
+         "status": "doing",
+         "title": "Choose the home type"
+        }
+       ]
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "cons": [
+          "Popular areas are competitive",
+          "May accept a smaller flat"
+         ],
+         "id": "rental_school",
+         "pros": [
+          "Short school commute for the children",
+          "Keeps the first year flexible"
+         ],
+         "summary": "Search a rental within walking distance of a school. I will put school registration and a short-term rental first, then the rest of the move.",
+         "title": "Rental near a school"
+        },
+        {
+         "cons": [
+          "Higher rent for family-sized flats",
+          "School places harder to secure"
+         ],
+         "id": "flat_centre",
+         "pros": [
+          "Short commute and city life",
+          "Good transport links"
+         ],
+         "summary": "Search a flat in central Berlin. I will plan around central districts, a compact commute and a higher rent budget.",
+         "title": "Flat in the centre"
+        },
+        {
+         "cons": [
+          "Longer school and work commutes",
+          "May need a car"
+         ],
+         "id": "house_edge",
+         "pros": [
+          "More space for a family of four",
+          "Often lower rent per square metre"
+         ],
+         "summary": "Search a house in the outer districts. I will plan around more space, a longer school commute and possibly a car.",
+         "title": "House at the edge"
+        }
+       ],
+       "question": "What kind of home should we look for in Berlin?",
+       "recommended": "rental_school",
+       "why": "With two children starting in a new city, a home within walking distance of school makes the first year calmer, and renting keeps you flexible until you know Berlin."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-26T23:56:09.840162Z",
+    "fallback": false,
+    "id": "6a6dce38-5fd4-44ee-aea1-d0e1fd901bb7",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "keyfacts_1",
+          "milestones_1",
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "With two children and a March move, the kind of home you look for decides the search area, budget and school plan. Pick one and I will build the rest of the plan around it.",
+         "title": "The home choice comes first",
+         "tone": "info"
+        },
+        {
+         "component": "KeyFacts",
+         "id": "keyfacts_1",
+         "items": [
+          {
+           "label": "Move",
+           "value": "Lisbon → Berlin"
+          },
+          {
+           "label": "When",
+           "value": "March 2027"
+          },
+          {
+           "label": "Family",
+           "value": "2 adults, 2 children"
+          }
+         ]
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "deliverables": [
+            "Home type selected",
+            "Search area and budget fixed"
+           ],
+           "due": "Now",
+           "status": "doing",
+           "title": "Choose the home type"
+          }
+         ]
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "Popular areas are competitive",
+            "May accept a smaller flat"
+           ],
+           "id": "rental_school",
+           "pros": [
+            "Short school commute for the children",
+            "Keeps the first year flexible"
+           ],
+           "summary": "Search a rental within walking distance of a school. I will put school registration and a short-term rental first, then the rest of the move.",
+           "title": "Rental near a school"
+          },
+          {
+           "cons": [
+            "Higher rent for family-sized flats",
+            "School places harder to secure"
+           ],
+           "id": "flat_centre",
+           "pros": [
+            "Short commute and city life",
+            "Good transport links"
+           ],
+           "summary": "Search a flat in central Berlin. I will plan around central districts, a compact commute and a higher rent budget.",
+           "title": "Flat in the centre"
+          },
+          {
+           "cons": [
+            "Longer school and work commutes",
+            "May need a car"
+           ],
+           "id": "house_edge",
+           "pros": [
+            "More space for a family of four",
+            "Often lower rent per square metre"
+           ],
+           "summary": "Search a house in the outer districts. I will plan around more space, a longer school commute and possibly a car.",
+           "title": "House at the edge"
+          }
+         ],
+         "question": "What kind of home should we look for in Berlin?",
+         "recommended": "rental_school",
+         "why": "With two children starting in a new city, a home within walking distance of school makes the first year calmer, and renting keeps you flexible until you know Berlin."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "> **Info: The home choice comes first**\n>\n> With two children and a March move, the kind of home you look for decides the search area, budget and school plan. Pick one and I will build the rest of the plan around it.\n\n- **Move:** Lisbon → Berlin\n- **When:** March 2027\n- **Family:** 2 adults, 2 children\n\n1. **Choose the home type** (due Now, in progress)\n   - Home type selected\n   - Search area and budget fixed\n\n**What kind of home should we look for in Berlin?**\n\n- **Rental near a school** (recommended): Search a rental within walking distance of a school. I will put school registration and a short-term rental first, then the rest of the move.\n  - Pros: Short school commute for the children; Keeps the first year flexible\n  - Cons: Popular areas are competitive; May accept a smaller flat\n- **Flat in the centre**: Search a flat in central Berlin. I will plan around central districts, a compact commute and a higher rent budget.\n  - Pros: Short commute and city life; Good transport links\n  - Cons: Higher rent for family-sized flats; School places harder to secure\n- **House at the edge**: Search a house in the outer districts. I will plan around more space, a longer school commute and possibly a car.\n  - Pros: More space for a family of four; Often lower rent per square metre\n  - Cons: Longer school and work commutes; May need a car\n\nRecommended: **Rental near a school**. With two children starting in a new city, a home within walking distance of school makes the first year calmer, and renting keeps you flexible until you know Berlin.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ],
+  "737b6837-9022-4ce8-a1a4-a3ee1afbfacb": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "If either child starts grade 1 in August 2027, Berlin's regular enrolment window closed on 16 October 2026. Contact the school authority about a late place before anything else.",
+       "title": "Check grade-1 places straight away",
+       "tone": "warning"
+      },
+      {
+       "component": "KeyFacts",
+       "items": [
+        {
+         "hint": "chosen",
+         "label": "Home type",
+         "value": "Rental near a school"
+        },
+        {
+         "label": "Move",
+         "value": "March 2027"
+        },
+        {
+         "label": "Family",
+         "value": "2 adults, 2 children"
+        }
+       ]
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "deliverables": [
+          "Late-registration result for each child",
+          "List of schools with open places"
+         ],
+         "due": "mid-Jan 2027",
+         "status": "doing",
+         "title": "Confirm school places and registration"
+        },
+        {
+         "deliverables": [
+          "2–3 schools chosen",
+          "Walking-area map for each"
+         ],
+         "due": "end-Jan 2027",
+         "status": "todo",
+         "title": "Shortlist schools and catchments"
+        },
+        {
+         "deliverables": [
+          "Monthly rent cap",
+          "Districts to search"
+         ],
+         "due": "early-Feb 2027",
+         "status": "todo",
+         "title": "Fix the rent budget and search area"
+        },
+        {
+         "deliverables": [
+          "Signed lease",
+          "Move-in date agreed"
+         ],
+         "due": "Feb 2027",
+         "status": "todo",
+         "title": "Find and sign a flat in the chosen catchment"
+        },
+        {
+         "deliverables": [
+          "Anmeldung done",
+          "School start date confirmed"
+         ],
+         "due": "March 2027",
+         "status": "todo",
+         "title": "Register and settle in Berlin"
+        }
+       ]
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "cons": [
+          "Fewer family-sized flats",
+          "May mean a longer walk to school or a smaller flat"
+         ],
+         "id": "up_to_1800",
+         "pros": [
+          "Keeps rent comfortable alongside two children",
+          "Easier to be approved by landlords"
+         ],
+         "summary": "I will search for smaller family flats (2–3 rooms) in outer districts near schools.",
+         "title": "Up to €1,800 warm"
+        },
+        {
+         "cons": [
+          "Popular school streets are still competitive",
+          "May need to move fast on a good flat"
+         ],
+         "id": "1800_2400",
+         "pros": [
+          "Realistic for a family of four near a school",
+          "Decent choice across most districts"
+         ],
+         "summary": "I will search for 3-room family flats within walking distance of the shortlisted schools.",
+         "title": "€1,800–2,400 warm"
+        },
+        {
+         "cons": [
+          "Higher fixed cost for the first year",
+          "Landlords often ask for higher income proof"
+         ],
+         "id": "over_2400",
+         "pros": [
+          "More space and more choice",
+          "Can target the best school streets"
+         ],
+         "summary": "I will widen the search to larger or central flats and flats right beside the best schools.",
+         "title": "€2,400–3,000 warm"
+        }
+       ],
+       "question": "What monthly rent budget should we set for the flat, including utilities and heating (warm rent)?",
+       "recommended": "1800_2400",
+       "why": "For a family of four within walking distance of a school in Berlin, €1,800–2,400 warm is the band where 3-room flats are actually available without stretching the budget."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-26T23:56:25.754884Z",
+    "fallback": false,
+    "id": "efbd00de-5f7a-43a6-9f79-5e326a8335a6",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "keyfacts_1",
+          "milestones_1",
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "If either child starts grade 1 in August 2027, Berlin's regular enrolment window closed on 16 October 2026. Contact the school authority about a late place before anything else.",
+         "title": "Check grade-1 places straight away",
+         "tone": "warning"
+        },
+        {
+         "component": "KeyFacts",
+         "id": "keyfacts_1",
+         "items": [
+          {
+           "hint": "chosen",
+           "label": "Home type",
+           "value": "Rental near a school"
+          },
+          {
+           "label": "Move",
+           "value": "March 2027"
+          },
+          {
+           "label": "Family",
+           "value": "2 adults, 2 children"
+          }
+         ]
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "deliverables": [
+            "Late-registration result for each child",
+            "List of schools with open places"
+           ],
+           "due": "mid-Jan 2027",
+           "status": "doing",
+           "title": "Confirm school places and registration"
+          },
+          {
+           "deliverables": [
+            "2–3 schools chosen",
+            "Walking-area map for each"
+           ],
+           "due": "end-Jan 2027",
+           "status": "todo",
+           "title": "Shortlist schools and catchments"
+          },
+          {
+           "deliverables": [
+            "Monthly rent cap",
+            "Districts to search"
+           ],
+           "due": "early-Feb 2027",
+           "status": "todo",
+           "title": "Fix the rent budget and search area"
+          },
+          {
+           "deliverables": [
+            "Signed lease",
+            "Move-in date agreed"
+           ],
+           "due": "Feb 2027",
+           "status": "todo",
+           "title": "Find and sign a flat in the chosen catchment"
+          },
+          {
+           "deliverables": [
+            "Anmeldung done",
+            "School start date confirmed"
+           ],
+           "due": "March 2027",
+           "status": "todo",
+           "title": "Register and settle in Berlin"
+          }
+         ]
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "Fewer family-sized flats",
+            "May mean a longer walk to school or a smaller flat"
+           ],
+           "id": "up_to_1800",
+           "pros": [
+            "Keeps rent comfortable alongside two children",
+            "Easier to be approved by landlords"
+           ],
+           "summary": "I will search for smaller family flats (2–3 rooms) in outer districts near schools.",
+           "title": "Up to €1,800 warm"
+          },
+          {
+           "cons": [
+            "Popular school streets are still competitive",
+            "May need to move fast on a good flat"
+           ],
+           "id": "1800_2400",
+           "pros": [
+            "Realistic for a family of four near a school",
+            "Decent choice across most districts"
+           ],
+           "summary": "I will search for 3-room family flats within walking distance of the shortlisted schools.",
+           "title": "€1,800–2,400 warm"
+          },
+          {
+           "cons": [
+            "Higher fixed cost for the first year",
+            "Landlords often ask for higher income proof"
+           ],
+           "id": "over_2400",
+           "pros": [
+            "More space and more choice",
+            "Can target the best school streets"
+           ],
+           "summary": "I will widen the search to larger or central flats and flats right beside the best schools.",
+           "title": "€2,400–3,000 warm"
+          }
+         ],
+         "question": "What monthly rent budget should we set for the flat, including utilities and heating (warm rent)?",
+         "recommended": "1800_2400",
+         "why": "For a family of four within walking distance of a school in Berlin, €1,800–2,400 warm is the band where 3-room flats are actually available without stretching the budget."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "> **Warning: Check grade-1 places straight away**\n>\n> If either child starts grade 1 in August 2027, Berlin's regular enrolment window closed on 16 October 2026. Contact the school authority about a late place before anything else.\n\n- **Home type:** Rental near a school (chosen)\n- **Move:** March 2027\n- **Family:** 2 adults, 2 children\n\n1. **Confirm school places and registration** (due mid-Jan 2027, in progress)\n   - Late-registration result for each child\n   - List of schools with open places\n2. **Shortlist schools and catchments** (due end-Jan 2027, to do)\n   - 2–3 schools chosen\n   - Walking-area map for each\n3. **Fix the rent budget and search area** (due early-Feb 2027, to do)\n   - Monthly rent cap\n   - Districts to search\n4. **Find and sign a flat in the chosen catchment** (due Feb 2027, to do)\n   - Signed lease\n   - Move-in date agreed\n5. **Register and settle in Berlin** (due March 2027, to do)\n   - Anmeldung done\n   - School start date confirmed\n\n**What monthly rent budget should we set for the flat, including utilities and heating (warm rent)?**\n\n- **Up to €1,800 warm**: I will search for smaller family flats (2–3 rooms) in outer districts near schools.\n  - Pros: Keeps rent comfortable alongside two children; Easier to be approved by landlords\n  - Cons: Fewer family-sized flats; May mean a longer walk to school or a smaller flat\n- **€1,800–2,400 warm** (recommended): I will search for 3-room family flats within walking distance of the shortlisted schools.\n  - Pros: Realistic for a family of four near a school; Decent choice across most districts\n  - Cons: Popular school streets are still competitive; May need to move fast on a good flat\n- **€2,400–3,000 warm**: I will widen the search to larger or central flats and flats right beside the best schools.\n  - Pros: More space and more choice; Can target the best school streets\n  - Cons: Higher fixed cost for the first year; Landlords often ask for higher income proof\n\nRecommended: **€1,800–2,400 warm**. For a family of four within walking distance of a school in Berlin, €1,800–2,400 warm is the band where 3-room flats are actually available without stretching the budget.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ]
+ },
+ "wakes": {
+  "737b6837-9022-4ce8-a1a4-a3ee1afbfacb": {
+   "task": "You asked: What kind of home should we look for in Berlin? The person chose: Rental near a school [rental_school] (your recommendation).",
+   "outcome": "done",
+   "answer": "The school-first plan and milestones are on the canvas, with the rent budget question below them. Pick an option there and I will set the search area and flat-finding steps around it."
+  }
+ },
+ "first": "c2c921da-2097-4034-b042-a6298680ada7",
+ "answers": [
+  {
+   "status": 200,
+   "body": {
+    "answer": {
+     "choice": "rental_school"
+    },
+    "status": "answered",
+    "woken": true
+   }
+  },
+  {
+   "status": 200,
+   "body": {
+    "already": true,
+    "answer": {
+     "choice": "rental_school"
+    },
+    "status": "answered",
+    "woken": true
+   }
+  },
+  {
+   "status": 200,
+   "body": {
+    "already": true,
+    "answer": {
+     "choice": "rental_school"
+    },
+    "status": "answered",
+    "woken": true
+   }
+  }
+ ],
+ "different": {
+  "status": 409,
+  "body": {
+   "error": {
+    "answer": {
+     "choice": "rental_school"
+    },
+    "code": "already_answered",
+    "message": "this question was answered already: a person cannot change an answer, and the agent may ask again in a new canvas"
+   }
+  }
+ },
+ "next": "737b6837-9022-4ce8-a1a4-a3ee1afbfacb",
+ "thread": [
+  {
+   "id": "c2c921da-2097-4034-b042-a6298680ada7",
+   "task": "We are moving from Lisbon to Berlin in March, with two children. Plan it. Before you plan the rest, ask me what kind of ",
+   "outcome": "done"
+  },
+  {
+   "id": "737b6837-9022-4ce8-a1a4-a3ee1afbfacb",
+   "task": "You asked: What kind of home should we look for in Berlin? The person chose: Rental near a school [rental_school] (your ",
+   "outcome": "done"
+  }
+ ]
+}

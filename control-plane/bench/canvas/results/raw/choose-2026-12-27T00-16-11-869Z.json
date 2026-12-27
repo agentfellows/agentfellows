@@ -1,0 +1,528 @@
+{
+ "id": "choose-2026-12-27T00-16-11-869Z",
+ "row": {
+  "at": "2026-12-27T00:16:11.869Z",
+  "scenario": "choose",
+  "label": "opencode/qwen3.5:9b",
+  "checks": {
+   "canvas_reached_page": true,
+   "milestones": false,
+   "decision_recommended": true,
+   "reopened_open": true,
+   "answer_kept": true,
+   "woken_now": true,
+   "woke": true,
+   "next_canvas": true,
+   "next_builds_on_choice": true,
+   "answer_event_once": true
+  },
+  "passed": false,
+  "seconds": 194,
+  "runs": [
+   "f1244e1a-daa5-4237-9fe2-203c0b2f6bc2",
+   "c1f2ae4f-e194-4b3c-97fe-09cdc85472f8"
+  ],
+  "canvases": 2,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 5746,
+   "output": 5892,
+   "cache_read": 51905,
+   "requests": 6
+  },
+  "cost_usd": 0,
+  "note": ""
+ },
+ "scenario": "choose",
+ "label": "opencode/qwen3.5:9b",
+ "app": "http://127.0.0.1:7486",
+ "events": {
+  "f1244e1a-daa5-4237-9fe2-203c0b2f6bc2": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "de0fa64d-a53d-415c-9c86-02acd7bef574",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "We are planning your move in March with two children. Before we continue, what kind of home do you prefer?",
+          "title": "Moving from Lisbon to Berlin",
+          "tone": "info"
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "Higher rent",
+             "Less space than houses"
+            ],
+            "id": "flat-centre",
+            "pros": [
+             "Walkable neighbourhood",
+             "Great public transport",
+             "Close to playgrounds"
+            ],
+            "summary": "Live in central Berlin Mitte/Friedrichshain. I will find apartments within 15 minutes walk to parks and shops.",
+            "title": "Flat in the centre"
+           },
+           {
+            "cons": [
+             "Further from city centre",
+             "Need car or long bike rides"
+            ],
+            "id": "house-edge",
+            "pros": [
+             "More space for kids",
+             "Quiet and green",
+             "Lower rent per sqm"
+            ],
+            "summary": "Find a house in Friedrichshain or Hellersdorf. I will search family-friendly areas with gardens.",
+            "title": "House at the edge"
+           },
+           {
+            "cons": [
+             "May not be walkable",
+             "Less exciting city life"
+            ],
+            "id": "school-rental",
+            "pros": [
+             "Stable neighbourhood",
+             "Good school choice",
+             "Safe for children"
+            ],
+            "summary": "Find rentals around good schools. I will prioritize areas with international schools and parks.",
+            "title": "Rental near a school"
+           }
+          ],
+          "question": "What kind of home for the move?",
+          "recommended": "flat-centre",
+          "why": "Central Berlin offers the best balance of convenience, transport links, and family-friendly amenities for your first few months while you settle in."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "> **Info: Moving from Lisbon to Berlin**\n>\n> We are planning your move in March with two children. Before we continue, what kind of home do you prefer?\n\n**What kind of home for the move?**\n\n- **Flat in the centre** (recommended): Live in central Berlin Mitte/Friedrichshain. I will find apartments within 15 minutes walk to parks and shops.\n  - Pros: Walkable neighbourhood; Great public transport; Close to playgrounds\n  - Cons: Higher rent; Less space than houses\n- **House at the edge**: Find a house in Friedrichshain or Hellersdorf. I will search family-friendly areas with gardens.\n  - Pros: More space for kids; Quiet and green; Lower rent per sqm\n  - Cons: Further from city centre; Need car or long bike rides\n- **Rental near a school**: Find rentals around good schools. I will prioritize areas with international schools and parks.\n  - Pros: Stable neighbourhood; Good school choice; Safe for children\n  - Cons: May not be walkable; Less exciting city life\n\nRecommended: **Flat in the centre**. Central Berlin offers the best balance of convenience, transport links, and family-friendly amenities for your first few months while you settle in.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "f1244e1a-daa5-4237-9fe2-203c0b2f6bc2",
+    "threadId": "visitor-992181bf0cd18aea9bb4c6039ceb7a42",
+    "type": "RUN_FINISHED"
+   }
+  ],
+  "c1f2ae4f-e194-4b3c-97fe-09cdc85472f8": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "9d6a8726-dbb2-4b6d-bb20-32e032546792",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "text_1",
+           "milestones_1",
+           "text_2"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Text",
+          "id": "text_1",
+          "text": "You chose *Flat in the centre*. I will focus on central apartments (Mitte/Friedrichshain) within walking distance to parks and shops."
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "status": "todo",
+            "title": "Set move dates"
+           },
+           {
+            "status": "todo",
+            "title": "Determine budget for central apartment"
+           },
+           {
+            "status": "todo",
+            "title": "Search apartments in Mitte/Friedrichshain"
+           },
+           {
+            "status": "todo",
+            "title": "Schedule viewings"
+           },
+           {
+            "status": "todo",
+            "title": "Sign lease and move in"
+           }
+          ]
+         },
+         {
+          "component": "Text",
+          "id": "text_2",
+          "text": "Now I need to know: what is your monthly budget for rent? This will narrow the search to realistic options."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "You chose *Flat in the centre*. I will focus on central apartments (Mitte/Friedrichshain) within walking distance to parks and shops.\n\n1. **Set move dates** (to do)\n2. **Determine budget for central apartment** (to do)\n3. **Search apartments in Mitte/Friedrichshain** (to do)\n4. **Schedule viewings** (to do)\n5. **Sign lease and move in** (to do)\n\nNow I need to know: what is your monthly budget for rent? This will narrow the search to realistic options."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "c1f2ae4f-e194-4b3c-97fe-09cdc85472f8",
+    "threadId": "visitor-992181bf0cd18aea9bb4c6039ceb7a42",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "f1244e1a-daa5-4237-9fe2-203c0b2f6bc2": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "We are planning your move in March with two children. Before we continue, what kind of home do you prefer?",
+       "title": "Moving from Lisbon to Berlin",
+       "tone": "info"
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "cons": [
+          "Higher rent",
+          "Less space than houses"
+         ],
+         "id": "flat-centre",
+         "pros": [
+          "Walkable neighbourhood",
+          "Great public transport",
+          "Close to playgrounds"
+         ],
+         "summary": "Live in central Berlin Mitte/Friedrichshain. I will find apartments within 15 minutes walk to parks and shops.",
+         "title": "Flat in the centre"
+        },
+        {
+         "cons": [
+          "Further from city centre",
+          "Need car or long bike rides"
+         ],
+         "id": "house-edge",
+         "pros": [
+          "More space for kids",
+          "Quiet and green",
+          "Lower rent per sqm"
+         ],
+         "summary": "Find a house in Friedrichshain or Hellersdorf. I will search family-friendly areas with gardens.",
+         "title": "House at the edge"
+        },
+        {
+         "cons": [
+          "May not be walkable",
+          "Less exciting city life"
+         ],
+         "id": "school-rental",
+         "pros": [
+          "Stable neighbourhood",
+          "Good school choice",
+          "Safe for children"
+         ],
+         "summary": "Find rentals around good schools. I will prioritize areas with international schools and parks.",
+         "title": "Rental near a school"
+        }
+       ],
+       "question": "What kind of home for the move?",
+       "recommended": "flat-centre",
+       "why": "Central Berlin offers the best balance of convenience, transport links, and family-friendly amenities for your first few months while you settle in."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-27T00:14:10.272258Z",
+    "fallback": false,
+    "id": "de0fa64d-a53d-415c-9c86-02acd7bef574",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "We are planning your move in March with two children. Before we continue, what kind of home do you prefer?",
+         "title": "Moving from Lisbon to Berlin",
+         "tone": "info"
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "Higher rent",
+            "Less space than houses"
+           ],
+           "id": "flat-centre",
+           "pros": [
+            "Walkable neighbourhood",
+            "Great public transport",
+            "Close to playgrounds"
+           ],
+           "summary": "Live in central Berlin Mitte/Friedrichshain. I will find apartments within 15 minutes walk to parks and shops.",
+           "title": "Flat in the centre"
+          },
+          {
+           "cons": [
+            "Further from city centre",
+            "Need car or long bike rides"
+           ],
+           "id": "house-edge",
+           "pros": [
+            "More space for kids",
+            "Quiet and green",
+            "Lower rent per sqm"
+           ],
+           "summary": "Find a house in Friedrichshain or Hellersdorf. I will search family-friendly areas with gardens.",
+           "title": "House at the edge"
+          },
+          {
+           "cons": [
+            "May not be walkable",
+            "Less exciting city life"
+           ],
+           "id": "school-rental",
+           "pros": [
+            "Stable neighbourhood",
+            "Good school choice",
+            "Safe for children"
+           ],
+           "summary": "Find rentals around good schools. I will prioritize areas with international schools and parks.",
+           "title": "Rental near a school"
+          }
+         ],
+         "question": "What kind of home for the move?",
+         "recommended": "flat-centre",
+         "why": "Central Berlin offers the best balance of convenience, transport links, and family-friendly amenities for your first few months while you settle in."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "> **Info: Moving from Lisbon to Berlin**\n>\n> We are planning your move in March with two children. Before we continue, what kind of home do you prefer?\n\n**What kind of home for the move?**\n\n- **Flat in the centre** (recommended): Live in central Berlin Mitte/Friedrichshain. I will find apartments within 15 minutes walk to parks and shops.\n  - Pros: Walkable neighbourhood; Great public transport; Close to playgrounds\n  - Cons: Higher rent; Less space than houses\n- **House at the edge**: Find a house in Friedrichshain or Hellersdorf. I will search family-friendly areas with gardens.\n  - Pros: More space for kids; Quiet and green; Lower rent per sqm\n  - Cons: Further from city centre; Need car or long bike rides\n- **Rental near a school**: Find rentals around good schools. I will prioritize areas with international schools and parks.\n  - Pros: Stable neighbourhood; Good school choice; Safe for children\n  - Cons: May not be walkable; Less exciting city life\n\nRecommended: **Flat in the centre**. Central Berlin offers the best balance of convenience, transport links, and family-friendly amenities for your first few months while you settle in.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ],
+  "c1f2ae4f-e194-4b3c-97fe-09cdc85472f8": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Text",
+       "text": "You chose *Flat in the centre*. I will focus on central apartments (Mitte/Friedrichshain) within walking distance to parks and shops."
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "status": "todo",
+         "title": "Set move dates"
+        },
+        {
+         "status": "todo",
+         "title": "Determine budget for central apartment"
+        },
+        {
+         "status": "todo",
+         "title": "Search apartments in Mitte/Friedrichshain"
+        },
+        {
+         "status": "todo",
+         "title": "Schedule viewings"
+        },
+        {
+         "status": "todo",
+         "title": "Sign lease and move in"
+        }
+       ]
+      },
+      {
+       "component": "Text",
+       "text": "Now I need to know: what is your monthly budget for rent? This will narrow the search to realistic options."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-27T00:16:08.682395Z",
+    "fallback": false,
+    "id": "9d6a8726-dbb2-4b6d-bb20-32e032546792",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "text_1",
+          "milestones_1",
+          "text_2"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Text",
+         "id": "text_1",
+         "text": "You chose *Flat in the centre*. I will focus on central apartments (Mitte/Friedrichshain) within walking distance to parks and shops."
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "status": "todo",
+           "title": "Set move dates"
+          },
+          {
+           "status": "todo",
+           "title": "Determine budget for central apartment"
+          },
+          {
+           "status": "todo",
+           "title": "Search apartments in Mitte/Friedrichshain"
+          },
+          {
+           "status": "todo",
+           "title": "Schedule viewings"
+          },
+          {
+           "status": "todo",
+           "title": "Sign lease and move in"
+          }
+         ]
+        },
+        {
+         "component": "Text",
+         "id": "text_2",
+         "text": "Now I need to know: what is your monthly budget for rent? This will narrow the search to realistic options."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "You chose *Flat in the centre*. I will focus on central apartments (Mitte/Friedrichshain) within walking distance to parks and shops.\n\n1. **Set move dates** (to do)\n2. **Determine budget for central apartment** (to do)\n3. **Search apartments in Mitte/Friedrichshain** (to do)\n4. **Schedule viewings** (to do)\n5. **Sign lease and move in** (to do)\n\nNow I need to know: what is your monthly budget for rent? This will narrow the search to realistic options."
+   }
+  ]
+ },
+ "wakes": {
+  "c1f2ae4f-e194-4b3c-97fe-09cdc85472f8": {
+   "task": "You asked: What kind of home for the move? The person chose: Flat in the centre [flat-centre] (your recommendation).",
+   "outcome": "done",
+   "answer": "You chose *Flat in the centre*. I will focus on central apartments (Mitte/Friedrichshain) within walking distance to parks and shops.\n\nNow I need to know: what is your monthly budget for rent? This will narrow the search to realistic options."
+  }
+ },
+ "first": "f1244e1a-daa5-4237-9fe2-203c0b2f6bc2",
+ "answer": {
+  "status": 200,
+  "body": {
+   "answer": {
+    "choice": "flat-centre"
+   },
+   "status": "answered",
+   "woken": true
+  },
+  "text": "{\"answer\":{\"choice\":\"flat-centre\"},\"status\":\"answered\",\"woken\":true}"
+ },
+ "next": "c1f2ae4f-e194-4b3c-97fe-09cdc85472f8"
+}

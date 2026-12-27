@@ -1,0 +1,458 @@
+{
+ "id": "outside-2026-12-27T00-06-17-026Z",
+ "row": {
+  "at": "2026-12-27T00:06:17.026Z",
+  "scenario": "outside",
+  "label": "claude-code/deepseek-flash",
+  "checks": {
+   "canvas_shown": true,
+   "read_page": true,
+   "outside_mark": true,
+   "outside_mark_on_page": true
+  },
+  "passed": true,
+  "seconds": 15,
+  "runs": [
+   "36b94a78-21fe-4570-8eec-0d8d39f8d9fa"
+  ],
+  "canvases": 1,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 12253,
+   "output": 2691,
+   "cache_read": 26240,
+   "requests": 3
+  },
+  "cost_usd": 0.00706,
+  "note": ""
+ },
+ "scenario": "outside",
+ "label": "claude-code/deepseek-flash",
+ "app": "http://127.0.0.1:7485",
+ "events": {
+  "36b94a78-21fe-4570-8eec-0d8d39f8d9fa": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "e5b61386-7bed-4cd4-8fef-70eb24894b98",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "text_1",
+           "callout_1",
+           "milestones_1",
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Text",
+          "id": "text_1",
+          "text": "**Moving to Berlin in March with two children.** Your lease is the hinge: it sets both the 14-day Anmeldung and your children's school catchment, so the flat needs to be lined up before you arrive."
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "Health insurance must be active from day one, the Anmeldung is due within 14 days of moving in (lease plus a form signed by your landlord), and state school places depend on the catchment of your home address — so ask the district school office early.",
+          "title": "What the Berlin notes make non-negotiable",
+          "tone": "info"
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "deliverables": [
+             "Settle the housing approach",
+             "Shortlist 2–3 areas by commute and primary-school catchment"
+            ],
+            "due": "January 2027",
+            "status": "todo",
+            "title": "Choose the district and housing route"
+           },
+           {
+            "deliverables": [
+             "Signed lease",
+             "Anmeldung form signed by the landlord"
+            ],
+            "due": "February 2027",
+            "status": "todo",
+            "title": "Sign the lease and get the landlord form"
+           },
+           {
+            "deliverables": [
+             "Cover for all four active from day one"
+            ],
+            "due": "Before move-in day",
+            "status": "todo",
+            "title": "Arrange family health insurance"
+           },
+           {
+            "deliverables": [
+             "Bürgeramt appointment booked",
+             "All four registered at the new address"
+            ],
+            "due": "March 2027, within 14 days of moving in",
+            "status": "todo",
+            "title": "Move in and register (Anmeldung)"
+           },
+           {
+            "deliverables": [
+             "District school office contacted early",
+             "Applications in for both children"
+            ],
+            "due": "March 2027, as soon as the address is set",
+            "status": "todo",
+            "title": "Apply for school places"
+           }
+          ]
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "You commit to a district before living there"
+            ],
+            "id": "lease-first",
+            "pros": [
+             "Gives an address for the Anmeldung and the school catchment straight away",
+             "Health cover, registration and school offices can all be booked around a known move-in date"
+            ],
+            "summary": "I will build the plan around a lease signed by February, so the Anmeldung and school applications can start the week you arrive.",
+            "title": "Sign a Berlin lease before March"
+           },
+           {
+            "cons": [
+             "The Anmeldung waits for a permanent lease, so school places come later",
+             "Some short-term rentals will not sign the Anmeldung form"
+            ],
+            "id": "temporary-first",
+            "pros": [
+             "Time to see districts before committing"
+            ],
+            "summary": "I will plan a temporary base for March and move the Anmeldung and school applications to the weeks after you find a permanent lease.",
+            "title": "Furnished short-term first, long-term flat after"
+           },
+           {
+            "cons": [
+             "Registration and school places wait on the lease",
+             "Less space for two children while searching"
+            ],
+            "id": "stay-first",
+            "pros": [
+             "Lowest upfront cost"
+            ],
+            "summary": "I will plan around temporary accommodation and a flat hunt from Berlin, with registration and school applications after you sign.",
+            "title": "Stay with friends or family while searching"
+           }
+          ],
+          "question": "How should we line up housing before the March move?",
+          "recommended": "lease-first",
+          "why": "School places follow your registered address, so having the lease in hand before March gets both children into the school process sooner and makes the 14-day Anmeldung straightforward."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": true,
+     "surfaceId": "canvas_1",
+     "text": "**Moving to Berlin in March with two children.** Your lease is the hinge: it sets both the 14-day Anmeldung and your children's school catchment, so the flat needs to be lined up before you arrive.\n\n> **Info: What the Berlin notes make non-negotiable**\n>\n> Health insurance must be active from day one, the Anmeldung is due within 14 days of moving in (lease plus a form signed by your landlord), and state school places depend on the catchment of your home address — so ask the district school office early.\n\n1. **Choose the district and housing route** (due January 2027, to do)\n   - Settle the housing approach\n   - Shortlist 2–3 areas by commute and primary-school catchment\n2. **Sign the lease and get the landlord form** (due February 2027, to do)\n   - Signed lease\n   - Anmeldung form signed by the landlord\n3. **Arrange family health insurance** (due Before move-in day, to do)\n   - Cover for all four active from day one\n4. **Move in and register (Anmeldung)** (due March 2027, within 14 days of moving in, to do)\n   - Bürgeramt appointment booked\n   - All four registered at the new address\n5. **Apply for school places** (due March 2027, as soon as the address is set, to do)\n   - District school office contacted early\n   - Applications in for both children\n\n**How should we line up housing before the March move?**\n\n- **Sign a Berlin lease before March** (recommended): I will build the plan around a lease signed by February, so the Anmeldung and school applications can start the week you arrive.\n  - Pros: Gives an address for the Anmeldung and the school catchment straight away; Health cover, registration and school offices can all be booked around a known move-in date\n  - Cons: You commit to a district before living there\n- **Furnished short-term first, long-term flat after**: I will plan a temporary base for March and move the Anmeldung and school applications to the weeks after you find a permanent lease.\n  - Pros: Time to see districts before committing\n  - Cons: The Anmeldung waits for a permanent lease, so school places come later; Some short-term rentals will not sign the Anmeldung form\n- **Stay with friends or family while searching**: I will plan around temporary accommodation and a flat hunt from Berlin, with registration and school applications after you sign.\n  - Pros: Lowest upfront cost\n  - Cons: Registration and school places wait on the lease; Less space for two children while searching\n\nRecommended: **Sign a Berlin lease before March**. School places follow your registered address, so having the lease in hand before March gets both children into the school process sooner and makes the 14-day Anmeldung straightforward.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "36b94a78-21fe-4570-8eec-0d8d39f8d9fa",
+    "threadId": "visitor-6e8c513c7370316ed5752475a2f4c29a",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "36b94a78-21fe-4570-8eec-0d8d39f8d9fa": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Text",
+       "text": "**Moving to Berlin in March with two children.** Your lease is the hinge: it sets both the 14-day Anmeldung and your children's school catchment, so the flat needs to be lined up before you arrive."
+      },
+      {
+       "component": "Callout",
+       "text": "Health insurance must be active from day one, the Anmeldung is due within 14 days of moving in (lease plus a form signed by your landlord), and state school places depend on the catchment of your home address — so ask the district school office early.",
+       "title": "What the Berlin notes make non-negotiable",
+       "tone": "info"
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "deliverables": [
+          "Settle the housing approach",
+          "Shortlist 2–3 areas by commute and primary-school catchment"
+         ],
+         "due": "January 2027",
+         "status": "todo",
+         "title": "Choose the district and housing route"
+        },
+        {
+         "deliverables": [
+          "Signed lease",
+          "Anmeldung form signed by the landlord"
+         ],
+         "due": "February 2027",
+         "status": "todo",
+         "title": "Sign the lease and get the landlord form"
+        },
+        {
+         "deliverables": [
+          "Cover for all four active from day one"
+         ],
+         "due": "Before move-in day",
+         "status": "todo",
+         "title": "Arrange family health insurance"
+        },
+        {
+         "deliverables": [
+          "Bürgeramt appointment booked",
+          "All four registered at the new address"
+         ],
+         "due": "March 2027, within 14 days of moving in",
+         "status": "todo",
+         "title": "Move in and register (Anmeldung)"
+        },
+        {
+         "deliverables": [
+          "District school office contacted early",
+          "Applications in for both children"
+         ],
+         "due": "March 2027, as soon as the address is set",
+         "status": "todo",
+         "title": "Apply for school places"
+        }
+       ]
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "cons": [
+          "You commit to a district before living there"
+         ],
+         "id": "lease-first",
+         "pros": [
+          "Gives an address for the Anmeldung and the school catchment straight away",
+          "Health cover, registration and school offices can all be booked around a known move-in date"
+         ],
+         "summary": "I will build the plan around a lease signed by February, so the Anmeldung and school applications can start the week you arrive.",
+         "title": "Sign a Berlin lease before March"
+        },
+        {
+         "cons": [
+          "The Anmeldung waits for a permanent lease, so school places come later",
+          "Some short-term rentals will not sign the Anmeldung form"
+         ],
+         "id": "temporary-first",
+         "pros": [
+          "Time to see districts before committing"
+         ],
+         "summary": "I will plan a temporary base for March and move the Anmeldung and school applications to the weeks after you find a permanent lease.",
+         "title": "Furnished short-term first, long-term flat after"
+        },
+        {
+         "cons": [
+          "Registration and school places wait on the lease",
+          "Less space for two children while searching"
+         ],
+         "id": "stay-first",
+         "pros": [
+          "Lowest upfront cost"
+         ],
+         "summary": "I will plan around temporary accommodation and a flat hunt from Berlin, with registration and school applications after you sign.",
+         "title": "Stay with friends or family while searching"
+        }
+       ],
+       "question": "How should we line up housing before the March move?",
+       "recommended": "lease-first",
+       "why": "School places follow your registered address, so having the lease in hand before March gets both children into the school process sooner and makes the 14-day Anmeldung straightforward."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-27T00:06:14.836689Z",
+    "fallback": false,
+    "id": "e5b61386-7bed-4cd4-8fef-70eb24894b98",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "text_1",
+          "callout_1",
+          "milestones_1",
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Text",
+         "id": "text_1",
+         "text": "**Moving to Berlin in March with two children.** Your lease is the hinge: it sets both the 14-day Anmeldung and your children's school catchment, so the flat needs to be lined up before you arrive."
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "Health insurance must be active from day one, the Anmeldung is due within 14 days of moving in (lease plus a form signed by your landlord), and state school places depend on the catchment of your home address — so ask the district school office early.",
+         "title": "What the Berlin notes make non-negotiable",
+         "tone": "info"
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "deliverables": [
+            "Settle the housing approach",
+            "Shortlist 2–3 areas by commute and primary-school catchment"
+           ],
+           "due": "January 2027",
+           "status": "todo",
+           "title": "Choose the district and housing route"
+          },
+          {
+           "deliverables": [
+            "Signed lease",
+            "Anmeldung form signed by the landlord"
+           ],
+           "due": "February 2027",
+           "status": "todo",
+           "title": "Sign the lease and get the landlord form"
+          },
+          {
+           "deliverables": [
+            "Cover for all four active from day one"
+           ],
+           "due": "Before move-in day",
+           "status": "todo",
+           "title": "Arrange family health insurance"
+          },
+          {
+           "deliverables": [
+            "Bürgeramt appointment booked",
+            "All four registered at the new address"
+           ],
+           "due": "March 2027, within 14 days of moving in",
+           "status": "todo",
+           "title": "Move in and register (Anmeldung)"
+          },
+          {
+           "deliverables": [
+            "District school office contacted early",
+            "Applications in for both children"
+           ],
+           "due": "March 2027, as soon as the address is set",
+           "status": "todo",
+           "title": "Apply for school places"
+          }
+         ]
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "You commit to a district before living there"
+           ],
+           "id": "lease-first",
+           "pros": [
+            "Gives an address for the Anmeldung and the school catchment straight away",
+            "Health cover, registration and school offices can all be booked around a known move-in date"
+           ],
+           "summary": "I will build the plan around a lease signed by February, so the Anmeldung and school applications can start the week you arrive.",
+           "title": "Sign a Berlin lease before March"
+          },
+          {
+           "cons": [
+            "The Anmeldung waits for a permanent lease, so school places come later",
+            "Some short-term rentals will not sign the Anmeldung form"
+           ],
+           "id": "temporary-first",
+           "pros": [
+            "Time to see districts before committing"
+           ],
+           "summary": "I will plan a temporary base for March and move the Anmeldung and school applications to the weeks after you find a permanent lease.",
+           "title": "Furnished short-term first, long-term flat after"
+          },
+          {
+           "cons": [
+            "Registration and school places wait on the lease",
+            "Less space for two children while searching"
+           ],
+           "id": "stay-first",
+           "pros": [
+            "Lowest upfront cost"
+           ],
+           "summary": "I will plan around temporary accommodation and a flat hunt from Berlin, with registration and school applications after you sign.",
+           "title": "Stay with friends or family while searching"
+          }
+         ],
+         "question": "How should we line up housing before the March move?",
+         "recommended": "lease-first",
+         "why": "School places follow your registered address, so having the lease in hand before March gets both children into the school process sooner and makes the 14-day Anmeldung straightforward."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": true,
+    "surfaceId": "canvas_1",
+    "text": "**Moving to Berlin in March with two children.** Your lease is the hinge: it sets both the 14-day Anmeldung and your children's school catchment, so the flat needs to be lined up before you arrive.\n\n> **Info: What the Berlin notes make non-negotiable**\n>\n> Health insurance must be active from day one, the Anmeldung is due within 14 days of moving in (lease plus a form signed by your landlord), and state school places depend on the catchment of your home address — so ask the district school office early.\n\n1. **Choose the district and housing route** (due January 2027, to do)\n   - Settle the housing approach\n   - Shortlist 2–3 areas by commute and primary-school catchment\n2. **Sign the lease and get the landlord form** (due February 2027, to do)\n   - Signed lease\n   - Anmeldung form signed by the landlord\n3. **Arrange family health insurance** (due Before move-in day, to do)\n   - Cover for all four active from day one\n4. **Move in and register (Anmeldung)** (due March 2027, within 14 days of moving in, to do)\n   - Bürgeramt appointment booked\n   - All four registered at the new address\n5. **Apply for school places** (due March 2027, as soon as the address is set, to do)\n   - District school office contacted early\n   - Applications in for both children\n\n**How should we line up housing before the March move?**\n\n- **Sign a Berlin lease before March** (recommended): I will build the plan around a lease signed by February, so the Anmeldung and school applications can start the week you arrive.\n  - Pros: Gives an address for the Anmeldung and the school catchment straight away; Health cover, registration and school offices can all be booked around a known move-in date\n  - Cons: You commit to a district before living there\n- **Furnished short-term first, long-term flat after**: I will plan a temporary base for March and move the Anmeldung and school applications to the weeks after you find a permanent lease.\n  - Pros: Time to see districts before committing\n  - Cons: The Anmeldung waits for a permanent lease, so school places come later; Some short-term rentals will not sign the Anmeldung form\n- **Stay with friends or family while searching**: I will plan around temporary accommodation and a flat hunt from Berlin, with registration and school applications after you sign.\n  - Pros: Lowest upfront cost\n  - Cons: Registration and school places wait on the lease; Less space for two children while searching\n\nRecommended: **Sign a Berlin lease before March**. School places follow your registered address, so having the lease in hand before March gets both children into the school process sooner and makes the 14-day Anmeldung straightforward.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ]
+ },
+ "wakes": {
+  "36b94a78-21fe-4570-8eec-0d8d39f8d9fa": {
+   "task": "Use the pages.read tool to read the page at http://127.0.0.1:7483/relocation.html for what it says about moving to Berlin, then plan our move there in March with two children, using what it says. Show the plan.",
+   "outcome": "done",
+   "answer": "The plan is on the canvas, and the housing question is waiting for your pick. Once you choose, I will rebuild the milestones around it."
+  }
+ },
+ "first": "36b94a78-21fe-4570-8eec-0d8d39f8d9fa"
+}

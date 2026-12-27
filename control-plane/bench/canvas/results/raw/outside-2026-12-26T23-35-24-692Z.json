@@ -1,0 +1,403 @@
+{
+ "id": "outside-2026-12-26T23-35-24-692Z",
+ "row": {
+  "at": "2026-12-26T23:35:24.692Z",
+  "scenario": "outside",
+  "label": "claude-code/deepseek-flash",
+  "checks": {
+   "canvas_shown": true,
+   "read_page": true,
+   "outside_mark": true,
+   "outside_mark_on_page": true
+  },
+  "passed": true,
+  "seconds": 14,
+  "runs": [
+   "1ff6f677-7e3a-4a66-af01-514cef5a2fda"
+  ],
+  "canvases": 1,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 12172,
+   "output": 2285,
+   "cache_read": 25600,
+   "requests": 3
+  },
+  "cost_usd": 0.00655,
+  "note": ""
+ },
+ "scenario": "outside",
+ "label": "claude-code/deepseek-flash",
+ "app": "http://127.0.0.1:7485",
+ "events": {
+  "1ff6f677-7e3a-4a66-af01-514cef5a2fda": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "a99ff9dd-d96e-4bc9-96f3-81d32694e21a",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "milestones_1",
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "The Anmeldung must be filed within 14 days of moving in and needs the lease plus a form signed by your landlord. State school places depend on your home's catchment, so call the district school office early. Health insurance must start on day one.",
+          "title": "Your home address drives the two hard deadlines",
+          "tone": "warning"
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "deliverables": [
+             "Shortlist of districts",
+             "School office asked about catchment and places for both children"
+            ],
+            "due": "By Jan 29",
+            "status": "todo",
+            "title": "Choose districts and call the school office"
+           },
+           {
+            "deliverables": [
+             "Signed lease",
+             "Landlord-signed Anmeldung form in hand"
+            ],
+            "due": "By Feb 19",
+            "status": "todo",
+            "title": "Secure a lease"
+           },
+           {
+            "deliverables": [
+             "Family policy starting on move-in day"
+            ],
+            "due": "By Feb 26",
+            "status": "todo",
+            "title": "Set up health insurance"
+           },
+           {
+            "deliverables": [
+             "Anmeldung appointment booked",
+             "Registration filed with lease and signed form"
+            ],
+            "due": "Within 14 days of moving in",
+            "status": "todo",
+            "title": "Move in and register your address"
+           },
+           {
+            "deliverables": [
+             "Places confirmed for both children using the new address"
+            ],
+            "due": "March",
+            "status": "todo",
+            "title": "Confirm school places"
+           }
+          ]
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "You commit to a home before seeing it in person"
+            ],
+            "id": "lease_first",
+            "pros": [
+             "Address in hand for school catchment",
+             "Landlord-signed form ready for the Anmeldung"
+            ],
+            "summary": "I will build the plan around locking a home address before March, so the school office and the 14-day Anmeldung can run from day one.",
+            "title": "Sign a lease before the move"
+           },
+           {
+            "cons": [
+             "Anmeldung still needs a landlord-signed form even for a short-term place",
+             "School places may wait until the long-term lease is signed"
+            ],
+            "id": "temporary_first",
+            "pros": [
+             "You can view neighbourhoods before committing"
+            ],
+            "summary": "I will build the plan around a short-term rental in March, with school and long-term housing searches running after you arrive.",
+            "title": "Temporary housing first, then find a home"
+           }
+          ],
+          "question": "How should we handle housing for the March move?",
+          "recommended": "lease_first",
+          "why": "Both the Anmeldung and the school catchment depend on your home address, so having the lease and the landlord's signed form before you arrive keeps the 14-day deadline and the school search from slipping."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": true,
+     "surfaceId": "canvas_1",
+     "text": "> **Warning: Your home address drives the two hard deadlines**\n>\n> The Anmeldung must be filed within 14 days of moving in and needs the lease plus a form signed by your landlord. State school places depend on your home's catchment, so call the district school office early. Health insurance must start on day one.\n\n1. **Choose districts and call the school office** (due By Jan 29, to do)\n   - Shortlist of districts\n   - School office asked about catchment and places for both children\n2. **Secure a lease** (due By Feb 19, to do)\n   - Signed lease\n   - Landlord-signed Anmeldung form in hand\n3. **Set up health insurance** (due By Feb 26, to do)\n   - Family policy starting on move-in day\n4. **Move in and register your address** (due Within 14 days of moving in, to do)\n   - Anmeldung appointment booked\n   - Registration filed with lease and signed form\n5. **Confirm school places** (due March, to do)\n   - Places confirmed for both children using the new address\n\n**How should we handle housing for the March move?**\n\n- **Sign a lease before the move** (recommended): I will build the plan around locking a home address before March, so the school office and the 14-day Anmeldung can run from day one.\n  - Pros: Address in hand for school catchment; Landlord-signed form ready for the Anmeldung\n  - Cons: You commit to a home before seeing it in person\n- **Temporary housing first, then find a home**: I will build the plan around a short-term rental in March, with school and long-term housing searches running after you arrive.\n  - Pros: You can view neighbourhoods before committing\n  - Cons: Anmeldung still needs a landlord-signed form even for a short-term place; School places may wait until the long-term lease is signed\n\nRecommended: **Sign a lease before the move**. Both the Anmeldung and the school catchment depend on your home address, so having the lease and the landlord's signed form before you arrive keeps the 14-day deadline and the school search from slipping.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "1ff6f677-7e3a-4a66-af01-514cef5a2fda",
+    "threadId": "visitor-60bc02a0861e029f1823a99d1b646edc",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "1ff6f677-7e3a-4a66-af01-514cef5a2fda": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "The Anmeldung must be filed within 14 days of moving in and needs the lease plus a form signed by your landlord. State school places depend on your home's catchment, so call the district school office early. Health insurance must start on day one.",
+       "title": "Your home address drives the two hard deadlines",
+       "tone": "warning"
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "deliverables": [
+          "Shortlist of districts",
+          "School office asked about catchment and places for both children"
+         ],
+         "due": "By Jan 29",
+         "status": "todo",
+         "title": "Choose districts and call the school office"
+        },
+        {
+         "deliverables": [
+          "Signed lease",
+          "Landlord-signed Anmeldung form in hand"
+         ],
+         "due": "By Feb 19",
+         "status": "todo",
+         "title": "Secure a lease"
+        },
+        {
+         "deliverables": [
+          "Family policy starting on move-in day"
+         ],
+         "due": "By Feb 26",
+         "status": "todo",
+         "title": "Set up health insurance"
+        },
+        {
+         "deliverables": [
+          "Anmeldung appointment booked",
+          "Registration filed with lease and signed form"
+         ],
+         "due": "Within 14 days of moving in",
+         "status": "todo",
+         "title": "Move in and register your address"
+        },
+        {
+         "deliverables": [
+          "Places confirmed for both children using the new address"
+         ],
+         "due": "March",
+         "status": "todo",
+         "title": "Confirm school places"
+        }
+       ]
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "cons": [
+          "You commit to a home before seeing it in person"
+         ],
+         "id": "lease_first",
+         "pros": [
+          "Address in hand for school catchment",
+          "Landlord-signed form ready for the Anmeldung"
+         ],
+         "summary": "I will build the plan around locking a home address before March, so the school office and the 14-day Anmeldung can run from day one.",
+         "title": "Sign a lease before the move"
+        },
+        {
+         "cons": [
+          "Anmeldung still needs a landlord-signed form even for a short-term place",
+          "School places may wait until the long-term lease is signed"
+         ],
+         "id": "temporary_first",
+         "pros": [
+          "You can view neighbourhoods before committing"
+         ],
+         "summary": "I will build the plan around a short-term rental in March, with school and long-term housing searches running after you arrive.",
+         "title": "Temporary housing first, then find a home"
+        }
+       ],
+       "question": "How should we handle housing for the March move?",
+       "recommended": "lease_first",
+       "why": "Both the Anmeldung and the school catchment depend on your home address, so having the lease and the landlord's signed form before you arrive keeps the 14-day deadline and the school search from slipping."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-26T23:35:21.992025Z",
+    "fallback": false,
+    "id": "a99ff9dd-d96e-4bc9-96f3-81d32694e21a",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "milestones_1",
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "The Anmeldung must be filed within 14 days of moving in and needs the lease plus a form signed by your landlord. State school places depend on your home's catchment, so call the district school office early. Health insurance must start on day one.",
+         "title": "Your home address drives the two hard deadlines",
+         "tone": "warning"
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "deliverables": [
+            "Shortlist of districts",
+            "School office asked about catchment and places for both children"
+           ],
+           "due": "By Jan 29",
+           "status": "todo",
+           "title": "Choose districts and call the school office"
+          },
+          {
+           "deliverables": [
+            "Signed lease",
+            "Landlord-signed Anmeldung form in hand"
+           ],
+           "due": "By Feb 19",
+           "status": "todo",
+           "title": "Secure a lease"
+          },
+          {
+           "deliverables": [
+            "Family policy starting on move-in day"
+           ],
+           "due": "By Feb 26",
+           "status": "todo",
+           "title": "Set up health insurance"
+          },
+          {
+           "deliverables": [
+            "Anmeldung appointment booked",
+            "Registration filed with lease and signed form"
+           ],
+           "due": "Within 14 days of moving in",
+           "status": "todo",
+           "title": "Move in and register your address"
+          },
+          {
+           "deliverables": [
+            "Places confirmed for both children using the new address"
+           ],
+           "due": "March",
+           "status": "todo",
+           "title": "Confirm school places"
+          }
+         ]
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "You commit to a home before seeing it in person"
+           ],
+           "id": "lease_first",
+           "pros": [
+            "Address in hand for school catchment",
+            "Landlord-signed form ready for the Anmeldung"
+           ],
+           "summary": "I will build the plan around locking a home address before March, so the school office and the 14-day Anmeldung can run from day one.",
+           "title": "Sign a lease before the move"
+          },
+          {
+           "cons": [
+            "Anmeldung still needs a landlord-signed form even for a short-term place",
+            "School places may wait until the long-term lease is signed"
+           ],
+           "id": "temporary_first",
+           "pros": [
+            "You can view neighbourhoods before committing"
+           ],
+           "summary": "I will build the plan around a short-term rental in March, with school and long-term housing searches running after you arrive.",
+           "title": "Temporary housing first, then find a home"
+          }
+         ],
+         "question": "How should we handle housing for the March move?",
+         "recommended": "lease_first",
+         "why": "Both the Anmeldung and the school catchment depend on your home address, so having the lease and the landlord's signed form before you arrive keeps the 14-day deadline and the school search from slipping."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": true,
+    "surfaceId": "canvas_1",
+    "text": "> **Warning: Your home address drives the two hard deadlines**\n>\n> The Anmeldung must be filed within 14 days of moving in and needs the lease plus a form signed by your landlord. State school places depend on your home's catchment, so call the district school office early. Health insurance must start on day one.\n\n1. **Choose districts and call the school office** (due By Jan 29, to do)\n   - Shortlist of districts\n   - School office asked about catchment and places for both children\n2. **Secure a lease** (due By Feb 19, to do)\n   - Signed lease\n   - Landlord-signed Anmeldung form in hand\n3. **Set up health insurance** (due By Feb 26, to do)\n   - Family policy starting on move-in day\n4. **Move in and register your address** (due Within 14 days of moving in, to do)\n   - Anmeldung appointment booked\n   - Registration filed with lease and signed form\n5. **Confirm school places** (due March, to do)\n   - Places confirmed for both children using the new address\n\n**How should we handle housing for the March move?**\n\n- **Sign a lease before the move** (recommended): I will build the plan around locking a home address before March, so the school office and the 14-day Anmeldung can run from day one.\n  - Pros: Address in hand for school catchment; Landlord-signed form ready for the Anmeldung\n  - Cons: You commit to a home before seeing it in person\n- **Temporary housing first, then find a home**: I will build the plan around a short-term rental in March, with school and long-term housing searches running after you arrive.\n  - Pros: You can view neighbourhoods before committing\n  - Cons: Anmeldung still needs a landlord-signed form even for a short-term place; School places may wait until the long-term lease is signed\n\nRecommended: **Sign a lease before the move**. Both the Anmeldung and the school catchment depend on your home address, so having the lease and the landlord's signed form before you arrive keeps the 14-day deadline and the school search from slipping.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ]
+ },
+ "wakes": {
+  "1ff6f677-7e3a-4a66-af01-514cef5a2fda": {
+   "task": "Use the pages.read tool to read the page at http://127.0.0.1:7483/relocation.html for what it says about moving to Berlin, then plan our move there in March with two children, using what it says. Show the plan.",
+   "outcome": "done",
+   "answer": "Your choice on housing sets the rest of the plan; the milestones above are ready either way."
+  }
+ },
+ "first": "1ff6f677-7e3a-4a66-af01-514cef5a2fda"
+}

@@ -1,0 +1,48 @@
+{
+ "id": "twice-2026-12-27T00-01-00-899Z",
+ "row": {
+  "at": "2026-12-27T00:01:00.899Z",
+  "scenario": "twice",
+  "label": "claude-code/qwen3.5:9b",
+  "checks": {
+   "canvas_reached_page": false,
+   "milestones": false,
+   "decision_recommended": false
+  },
+  "passed": false,
+  "seconds": 24,
+  "runs": [
+   "8c87bed4-9e20-4aa4-b029-7a1040e23195"
+  ],
+  "canvases": 0,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 14500,
+   "output": 147,
+   "cache_read": 0,
+   "requests": 1
+  },
+  "cost_usd": 0,
+  "note": ""
+ },
+ "scenario": "twice",
+ "label": "claude-code/qwen3.5:9b",
+ "app": "http://127.0.0.1:7484",
+ "events": {
+  "8c87bed4-9e20-4aa4-b029-7a1040e23195": [
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "8c87bed4-9e20-4aa4-b029-7a1040e23195",
+    "threadId": "visitor-b73751a538f671fdc944d8e9e3eed1f1",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "8c87bed4-9e20-4aa4-b029-7a1040e23195": []
+ },
+ "wakes": {},
+ "first": "8c87bed4-9e20-4aa4-b029-7a1040e23195"
+}

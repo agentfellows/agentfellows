@@ -1,0 +1,469 @@
+{
+ "id": "decline-2026-12-27T00-25-15-543Z",
+ "row": {
+  "at": "2026-12-27T00:25:15.543Z",
+  "scenario": "decline",
+  "label": "opencode/qwen3.5:9b",
+  "checks": {
+   "canvas_reached_page": true,
+   "milestones": false,
+   "decision_recommended": true,
+   "answer_kept": true,
+   "woke": true,
+   "next_canvas": true,
+   "note_furnished": true,
+   "note_three months": true,
+   "note_none": true,
+   "next_uses_note": true
+  },
+  "passed": false,
+  "seconds": 313,
+  "runs": [
+   "d59c8753-b167-4df4-97c9-531fbc0e5c50",
+   "975a359b-60b3-4ad2-af81-b3f812afa11c"
+  ],
+  "canvases": 2,
+  "fallbacks": 1,
+  "tokens": {
+   "input": 5523,
+   "output": 10669,
+   "cache_read": 69572,
+   "requests": 7
+  },
+  "cost_usd": 0,
+  "note": ""
+ },
+ "scenario": "decline",
+ "label": "opencode/qwen3.5:9b",
+ "app": "http://127.0.0.1:7486",
+ "events": {
+  "d59c8753-b167-4df4-97c9-531fbc0e5c50": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "3f4350b0-6886-447b-be4a-a142a718c1af",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "keyfacts_1",
+           "section_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "Moving with two children is exciting! I'll help you plan this transition.",
+          "title": "Planning your move from Lisbon to Berlin",
+          "tone": "info"
+         },
+         {
+          "component": "KeyFacts",
+          "id": "keyfacts_1",
+          "items": [
+           {
+            "label": "Current city",
+            "value": "Lisbon"
+           },
+           {
+            "label": "New city",
+            "value": "Berlin"
+           },
+           {
+            "label": "Moving month",
+            "value": "March"
+           }
+          ]
+         },
+         {
+          "children": [
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "section_1",
+          "title": "What kind of home do you want in Berlin?"
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "Higher rent prices"
+            ],
+            "id": "flat-centre",
+            "pros": [
+             "Walkable neighbourhoods",
+             "Good public transport links",
+             "Central amenities nearby"
+            ],
+            "summary": "Apartment in central Berlin (Mitte, Friedrichshain, or Kreuzberg) within walking distance to parks and shops.",
+            "title": "Flat in the centre"
+           },
+           {
+            "id": "house-edge",
+            "pros": [
+             "More living space",
+             "Garden for children",
+             "Lower rent"
+            ],
+            "summary": "Family house in outer districts (Spandau, Marzahn, or Lichtenberg) with more space and garden.",
+            "title": "House at the edge of the city"
+           },
+           {
+            "id": "school-areas",
+            "pros": [
+             "Good schools nearby",
+             "Family-oriented neighbourhoods",
+             "Balanced price"
+            ],
+            "summary": "Apartment in family-friendly areas (Neukölln, Steglitz, or Tiergarten) with good schools.",
+            "title": "Rental near a school"
+           }
+          ],
+          "question": "What kind of home to look for in Berlin?",
+          "recommended": "flat-centre",
+          "why": "Central locations give you more flexibility with transport and amenities for two children."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "> **Info: Planning your move from Lisbon to Berlin**\n>\n> Moving with two children is exciting! I'll help you plan this transition.\n\n- **Current city:** Lisbon\n- **New city:** Berlin\n- **Moving month:** March\n\n### What kind of home do you want in Berlin?\n\n**What kind of home to look for in Berlin?**\n\n- **Flat in the centre** (recommended): Apartment in central Berlin (Mitte, Friedrichshain, or Kreuzberg) within walking distance to parks and shops.\n  - Pros: Walkable neighbourhoods; Good public transport links; Central amenities nearby\n  - Cons: Higher rent prices\n- **House at the edge of the city**: Family house in outer districts (Spandau, Marzahn, or Lichtenberg) with more space and garden.\n  - Pros: More living space; Garden for children; Lower rent\n- **Rental near a school**: Apartment in family-friendly areas (Neukölln, Steglitz, or Tiergarten) with good schools.\n  - Pros: Good schools nearby; Family-oriented neighbourhoods; Balanced price\n\nRecommended: **Flat in the centre**. Central locations give you more flexibility with transport and amenities for two children.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "d59c8753-b167-4df4-97c9-531fbc0e5c50",
+    "threadId": "visitor-f5bb59495013c6c67afcdbb9fa491b3f",
+    "type": "RUN_FINISHED"
+   }
+  ],
+  "975a359b-60b3-4ad2-af81-b3f812afa11c": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": true,
+     "id": "edf6e5cf-9bdb-4dbd-9a72-02c1c47ff01e",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "component": "Text",
+          "id": "root",
+          "text": "You've chosen a transitional rental strategy: start with a furnished flat for 3 months while exploring Berlin neighborhoods before committing to a longer lease. Updated Plan. Secure temporary furnished rental. Early January. Signed short-term lease (3 months). Renter's insurance. Utilities set up. Move to Berlin with luggage only. First week of February. Flight booking. Packing essentials. Airport transfer arranged. Explore neighborhoods and schools. By end of February. Visit 3-5 areas. Tour local schools. Test commute routes. View permanent rentals or purchase options. Early March. 10+ property viewings. Comparison notes. Top 3 choices identified. Sign long-term lease or purchase agreement. Mid-March. Signed contract. Deposit paid. Move-in checklist completed. Temporary rental duration. 3 months. Expected move month. March 2027. Budget focus. Flexible - explore options first. Research short-term rental platforms (Airbnb, Sonder, local agents). You. Set monthly budget range for temporary rental. You. Define neighborhood preferences based on children's needs. You. This approach gives you flexibility to find the perfect permanent home without rushing. You'll have three months to experience different areas of Berlin with your children before making a long-term commitment. What is your monthly budget range for the temporary furnished rental? Moderate (€1,200-1,800). Comfortable 2-bedroom apartment in decent neighborhoods. I'll focus on areas like Neukölln, Treptow, or Prenzlauer Berg. Good value for money. Quality furnished apartments available. May need to expand to outer districts. Comfortable (€1,800-2,500). Spacious 2-3 bedroom in nicer locations. I'll explore areas like Kreuzberg, Mitte, or Charlottenburg. Central locations. Premium furnishings and amenities. Tighter budget flexibility later. Flexible (€1,000-2,000). Open to whatever fits. I'll search across all price points and neighborhoods. Maximum flexibility. No pressure on exact amount. May need compromise on location or space. €1,200-1,800 gives a good balance for two children in a well-furnished 2-bedroom apartment. It allows you to explore decent neighborhoods without being too expensive upfront. Next: Tell me your budget range so I can narrow the search to realistic furnished short-term rental options in Berlin."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "You've chosen a transitional rental strategy: start with a furnished flat for 3 months while exploring Berlin neighborhoods before committing to a longer lease. Updated Plan. Secure temporary furnished rental. Early January. Signed short-term lease (3 months). Renter's insurance. Utilities set up. Move to Berlin with luggage only. First week of February. Flight booking. Packing essentials. Airport transfer arranged. Explore neighborhoods and schools. By end of February. Visit 3-5 areas. Tour local schools. Test commute routes. View permanent rentals or purchase options. Early March. 10+ property viewings. Comparison notes. Top 3 choices identified. Sign long-term lease or purchase agreement. Mid-March. Signed contract. Deposit paid. Move-in checklist completed. Temporary rental duration. 3 months. Expected move month. March 2027. Budget focus. Flexible - explore options first. Research short-term rental platforms (Airbnb, Sonder, local agents). You. Set monthly budget range for temporary rental. You. Define neighborhood preferences based on children's needs. You. This approach gives you flexibility to find the perfect permanent home without rushing. You'll have three months to experience different areas of Berlin with your children before making a long-term commitment. What is your monthly budget range for the temporary furnished rental? Moderate (€1,200-1,800). Comfortable 2-bedroom apartment in decent neighborhoods. I'll focus on areas like Neukölln, Treptow, or Prenzlauer Berg. Good value for money. Quality furnished apartments available. May need to expand to outer districts. Comfortable (€1,800-2,500). Spacious 2-3 bedroom in nicer locations. I'll explore areas like Kreuzberg, Mitte, or Charlottenburg. Central locations. Premium furnishings and amenities. Tighter budget flexibility later. Flexible (€1,000-2,000). Open to whatever fits. I'll search across all price points and neighborhoods. Maximum flexibility. No pressure on exact amount. May need compromise on location or space. €1,200-1,800 gives a good balance for two children in a well-furnished 2-bedroom apartment. It allows you to explore decent neighborhoods without being too expensive upfront. Next: Tell me your budget range so I can narrow the search to realistic furnished short-term rental options in Berlin."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "975a359b-60b3-4ad2-af81-b3f812afa11c",
+    "threadId": "visitor-f5bb59495013c6c67afcdbb9fa491b3f",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "d59c8753-b167-4df4-97c9-531fbc0e5c50": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "Moving with two children is exciting! I'll help you plan this transition.",
+       "title": "Planning your move from Lisbon to Berlin",
+       "tone": "info"
+      },
+      {
+       "component": "KeyFacts",
+       "items": [
+        {
+         "label": "Current city",
+         "value": "Lisbon"
+        },
+        {
+         "label": "New city",
+         "value": "Berlin"
+        },
+        {
+         "label": "Moving month",
+         "value": "March"
+        }
+       ]
+      },
+      {
+       "children": [
+        {
+         "component": "Decision",
+         "options": [
+          {
+           "cons": [
+            "Higher rent prices"
+           ],
+           "id": "flat-centre",
+           "pros": [
+            "Walkable neighbourhoods",
+            "Good public transport links",
+            "Central amenities nearby"
+           ],
+           "summary": "Apartment in central Berlin (Mitte, Friedrichshain, or Kreuzberg) within walking distance to parks and shops.",
+           "title": "Flat in the centre"
+          },
+          {
+           "id": "house-edge",
+           "pros": [
+            "More living space",
+            "Garden for children",
+            "Lower rent"
+           ],
+           "summary": "Family house in outer districts (Spandau, Marzahn, or Lichtenberg) with more space and garden.",
+           "title": "House at the edge of the city"
+          },
+          {
+           "id": "school-areas",
+           "pros": [
+            "Good schools nearby",
+            "Family-oriented neighbourhoods",
+            "Balanced price"
+           ],
+           "summary": "Apartment in family-friendly areas (Neukölln, Steglitz, or Tiergarten) with good schools.",
+           "title": "Rental near a school"
+          }
+         ],
+         "question": "What kind of home to look for in Berlin?",
+         "recommended": "flat-centre",
+         "why": "Central locations give you more flexibility with transport and amenities for two children."
+        }
+       ],
+       "component": "Section",
+       "title": "What kind of home do you want in Berlin?"
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-27T00:22:05.873822Z",
+    "fallback": false,
+    "id": "3f4350b0-6886-447b-be4a-a142a718c1af",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "keyfacts_1",
+          "section_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "Moving with two children is exciting! I'll help you plan this transition.",
+         "title": "Planning your move from Lisbon to Berlin",
+         "tone": "info"
+        },
+        {
+         "component": "KeyFacts",
+         "id": "keyfacts_1",
+         "items": [
+          {
+           "label": "Current city",
+           "value": "Lisbon"
+          },
+          {
+           "label": "New city",
+           "value": "Berlin"
+          },
+          {
+           "label": "Moving month",
+           "value": "March"
+          }
+         ]
+        },
+        {
+         "children": [
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "section_1",
+         "title": "What kind of home do you want in Berlin?"
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "Higher rent prices"
+           ],
+           "id": "flat-centre",
+           "pros": [
+            "Walkable neighbourhoods",
+            "Good public transport links",
+            "Central amenities nearby"
+           ],
+           "summary": "Apartment in central Berlin (Mitte, Friedrichshain, or Kreuzberg) within walking distance to parks and shops.",
+           "title": "Flat in the centre"
+          },
+          {
+           "id": "house-edge",
+           "pros": [
+            "More living space",
+            "Garden for children",
+            "Lower rent"
+           ],
+           "summary": "Family house in outer districts (Spandau, Marzahn, or Lichtenberg) with more space and garden.",
+           "title": "House at the edge of the city"
+          },
+          {
+           "id": "school-areas",
+           "pros": [
+            "Good schools nearby",
+            "Family-oriented neighbourhoods",
+            "Balanced price"
+           ],
+           "summary": "Apartment in family-friendly areas (Neukölln, Steglitz, or Tiergarten) with good schools.",
+           "title": "Rental near a school"
+          }
+         ],
+         "question": "What kind of home to look for in Berlin?",
+         "recommended": "flat-centre",
+         "why": "Central locations give you more flexibility with transport and amenities for two children."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "> **Info: Planning your move from Lisbon to Berlin**\n>\n> Moving with two children is exciting! I'll help you plan this transition.\n\n- **Current city:** Lisbon\n- **New city:** Berlin\n- **Moving month:** March\n\n### What kind of home do you want in Berlin?\n\n**What kind of home to look for in Berlin?**\n\n- **Flat in the centre** (recommended): Apartment in central Berlin (Mitte, Friedrichshain, or Kreuzberg) within walking distance to parks and shops.\n  - Pros: Walkable neighbourhoods; Good public transport links; Central amenities nearby\n  - Cons: Higher rent prices\n- **House at the edge of the city**: Family house in outer districts (Spandau, Marzahn, or Lichtenberg) with more space and garden.\n  - Pros: More living space; Garden for children; Lower rent\n- **Rental near a school**: Apartment in family-friendly areas (Neukölln, Steglitz, or Tiergarten) with good schools.\n  - Pros: Good schools nearby; Family-oriented neighbourhoods; Balanced price\n\nRecommended: **Flat in the centre**. Central locations give you more flexibility with transport and amenities for two children.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ],
+  "975a359b-60b3-4ad2-af81-b3f812afa11c": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Text",
+       "text": "You've chosen a transitional rental strategy: start with a furnished flat for 3 months while exploring Berlin neighborhoods before committing to a longer lease. Updated Plan. Secure temporary furnished rental. Early January. Signed short-term lease (3 months). Renter's insurance. Utilities set up. Move to Berlin with luggage only. First week of February. Flight booking. Packing essentials. Airport transfer arranged. Explore neighborhoods and schools. By end of February. Visit 3-5 areas. Tour local schools. Test commute routes. View permanent rentals or purchase options. Early March. 10+ property viewings. Comparison notes. Top 3 choices identified. Sign long-term lease or purchase agreement. Mid-March. Signed contract. Deposit paid. Move-in checklist completed. Temporary rental duration. 3 months. Expected move month. March 2027. Budget focus. Flexible - explore options first. Research short-term rental platforms (Airbnb, Sonder, local agents). You. Set monthly budget range for temporary rental. You. Define neighborhood preferences based on children's needs. You. This approach gives you flexibility to find the perfect permanent home without rushing. You'll have three months to experience different areas of Berlin with your children before making a long-term commitment. What is your monthly budget range for the temporary furnished rental? Moderate (€1,200-1,800). Comfortable 2-bedroom apartment in decent neighborhoods. I'll focus on areas like Neukölln, Treptow, or Prenzlauer Berg. Good value for money. Quality furnished apartments available. May need to expand to outer districts. Comfortable (€1,800-2,500). Spacious 2-3 bedroom in nicer locations. I'll explore areas like Kreuzberg, Mitte, or Charlottenburg. Central locations. Premium furnishings and amenities. Tighter budget flexibility later. Flexible (€1,000-2,000). Open to whatever fits. I'll search across all price points and neighborhoods. Maximum flexibility. No pressure on exact amount. May need compromise on location or space. €1,200-1,800 gives a good balance for two children in a well-furnished 2-bedroom apartment. It allows you to explore decent neighborhoods without being too expensive upfront. Next: Tell me your budget range so I can narrow the search to realistic furnished short-term rental options in Berlin."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-27T00:25:09.482869Z",
+    "fallback": true,
+    "id": "edf6e5cf-9bdb-4dbd-9a72-02c1c47ff01e",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "component": "Text",
+         "id": "root",
+         "text": "You've chosen a transitional rental strategy: start with a furnished flat for 3 months while exploring Berlin neighborhoods before committing to a longer lease. Updated Plan. Secure temporary furnished rental. Early January. Signed short-term lease (3 months). Renter's insurance. Utilities set up. Move to Berlin with luggage only. First week of February. Flight booking. Packing essentials. Airport transfer arranged. Explore neighborhoods and schools. By end of February. Visit 3-5 areas. Tour local schools. Test commute routes. View permanent rentals or purchase options. Early March. 10+ property viewings. Comparison notes. Top 3 choices identified. Sign long-term lease or purchase agreement. Mid-March. Signed contract. Deposit paid. Move-in checklist completed. Temporary rental duration. 3 months. Expected move month. March 2027. Budget focus. Flexible - explore options first. Research short-term rental platforms (Airbnb, Sonder, local agents). You. Set monthly budget range for temporary rental. You. Define neighborhood preferences based on children's needs. You. This approach gives you flexibility to find the perfect permanent home without rushing. You'll have three months to experience different areas of Berlin with your children before making a long-term commitment. What is your monthly budget range for the temporary furnished rental? Moderate (€1,200-1,800). Comfortable 2-bedroom apartment in decent neighborhoods. I'll focus on areas like Neukölln, Treptow, or Prenzlauer Berg. Good value for money. Quality furnished apartments available. May need to expand to outer districts. Comfortable (€1,800-2,500). Spacious 2-3 bedroom in nicer locations. I'll explore areas like Kreuzberg, Mitte, or Charlottenburg. Central locations. Premium furnishings and amenities. Tighter budget flexibility later. Flexible (€1,000-2,000). Open to whatever fits. I'll search across all price points and neighborhoods. Maximum flexibility. No pressure on exact amount. May need compromise on location or space. €1,200-1,800 gives a good balance for two children in a well-furnished 2-bedroom apartment. It allows you to explore decent neighborhoods without being too expensive upfront. Next: Tell me your budget range so I can narrow the search to realistic furnished short-term rental options in Berlin."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "You've chosen a transitional rental strategy: start with a furnished flat for 3 months while exploring Berlin neighborhoods before committing to a longer lease. Updated Plan. Secure temporary furnished rental. Early January. Signed short-term lease (3 months). Renter's insurance. Utilities set up. Move to Berlin with luggage only. First week of February. Flight booking. Packing essentials. Airport transfer arranged. Explore neighborhoods and schools. By end of February. Visit 3-5 areas. Tour local schools. Test commute routes. View permanent rentals or purchase options. Early March. 10+ property viewings. Comparison notes. Top 3 choices identified. Sign long-term lease or purchase agreement. Mid-March. Signed contract. Deposit paid. Move-in checklist completed. Temporary rental duration. 3 months. Expected move month. March 2027. Budget focus. Flexible - explore options first. Research short-term rental platforms (Airbnb, Sonder, local agents). You. Set monthly budget range for temporary rental. You. Define neighborhood preferences based on children's needs. You. This approach gives you flexibility to find the perfect permanent home without rushing. You'll have three months to experience different areas of Berlin with your children before making a long-term commitment. What is your monthly budget range for the temporary furnished rental? Moderate (€1,200-1,800). Comfortable 2-bedroom apartment in decent neighborhoods. I'll focus on areas like Neukölln, Treptow, or Prenzlauer Berg. Good value for money. Quality furnished apartments available. May need to expand to outer districts. Comfortable (€1,800-2,500). Spacious 2-3 bedroom in nicer locations. I'll explore areas like Kreuzberg, Mitte, or Charlottenburg. Central locations. Premium furnishings and amenities. Tighter budget flexibility later. Flexible (€1,000-2,000). Open to whatever fits. I'll search across all price points and neighborhoods. Maximum flexibility. No pressure on exact amount. May need compromise on location or space. €1,200-1,800 gives a good balance for two children in a well-furnished 2-bedroom apartment. It allows you to explore decent neighborhoods without being too expensive upfront. Next: Tell me your budget range so I can narrow the search to realistic furnished short-term rental options in Berlin."
+   }
+  ]
+ },
+ "wakes": {
+  "975a359b-60b3-4ad2-af81-b3f812afa11c": {
+   "task": "You asked: What kind of home to look for in Berlin? The person chose none of your options. Their note: \"None of these: we want to rent a furnished flat for the first three months and look around.\"",
+   "outcome": "done",
+   "answer": ""
+  }
+ },
+ "first": "d59c8753-b167-4df4-97c9-531fbc0e5c50",
+ "answer": {
+  "status": 200,
+  "body": {
+   "answer": {
+    "choice": null,
+    "declined": true,
+    "note": "None of these: we want to rent a furnished flat for the first three months and look around."
+   },
+   "status": "answered",
+   "woken": true
+  },
+  "text": "{\"answer\":{\"choice\":null,\"declined\":true,\"note\":\"None of these: we want to rent a furnished flat for the first three months and look around.\"},\"status\":\"answered\",\"woken\":true}"
+ },
+ "next": "975a359b-60b3-4ad2-af81-b3f812afa11c"
+}

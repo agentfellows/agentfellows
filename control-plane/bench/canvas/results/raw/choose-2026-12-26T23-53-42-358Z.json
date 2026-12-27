@@ -1,0 +1,880 @@
+{
+ "id": "choose-2026-12-26T23-53-42-358Z",
+ "row": {
+  "at": "2026-12-26T23:53:42.358Z",
+  "scenario": "choose",
+  "label": "claude-code/deepseek-flash",
+  "checks": {
+   "canvas_reached_page": true,
+   "milestones": true,
+   "decision_recommended": true,
+   "reopened_open": true,
+   "answer_kept": true,
+   "woken_now": true,
+   "woke": true,
+   "next_canvas": true,
+   "next_builds_on_choice": true,
+   "answer_event_once": true
+  },
+  "passed": true,
+  "seconds": 31,
+  "runs": [
+   "5f6742dd-b8d1-4d88-98be-a845c8fe4525",
+   "9a4e6832-2a0e-471d-afbe-8567ba791055"
+  ],
+  "canvases": 2,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 37675,
+   "output": 4804,
+   "cache_read": 73216,
+   "requests": 6
+  },
+  "cost_usd": 0.01751,
+  "note": ""
+ },
+ "scenario": "choose",
+ "label": "claude-code/deepseek-flash",
+ "app": "http://127.0.0.1:7482",
+ "events": {
+  "5f6742dd-b8d1-4d88-98be-a845c8fe4525": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "7ff2f23f-f5f2-4d44-b3b5-2f1370d32b58",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "milestones_1",
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "With two children, where you live and which school they get are linked. Pick the home type first, then I will lock the milestones and dates for March 2027.",
+          "title": "The home choice sets the order",
+          "tone": "info"
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "deliverables": [
+             "Shortlist of 8–10 homes",
+             "Viewings booked, one trip to Berlin if needed"
+            ],
+            "due": "January 2027",
+            "status": "doing",
+            "title": "Fix the home shortlist and book viewings"
+           },
+           {
+            "deliverables": [
+             "School places requested for both children",
+             "Kita or after-school care applied for"
+            ],
+            "due": "February 2027",
+            "title": "School and childcare registration"
+           },
+           {
+            "deliverables": [
+             "Moving company booked",
+             "Lease signed, deposit and first rent paid"
+            ],
+            "due": "Early March 2027",
+            "title": "Book the move and removals"
+           },
+           {
+            "deliverables": [
+             "Keys collected",
+             "Anmeldung (address registration) appointment booked"
+            ],
+            "due": "Mid March 2027",
+            "title": "Move to Berlin and register"
+           },
+           {
+            "deliverables": [
+             "Utilities and internet on",
+             "Tax ID received, GP and dentist found"
+            ],
+            "due": "End of March 2027",
+            "title": "Settle in"
+           }
+          ]
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "Smaller for four, often pricier per m²",
+             "Less outdoor space for the children"
+            ],
+            "id": "flat-centre",
+            "pros": [
+             "No commute, everything on foot or by U-Bahn",
+             "Easy for appointments and paperwork in the first months"
+            ],
+            "summary": "I will build the plan around a central flat search — viewings first, then schools within reach of the flat.",
+            "title": "Flat in the centre"
+           },
+           {
+            "cons": [
+             "Longer commute, a car may become necessary",
+             "School places in outer districts can be just as tight"
+            ],
+            "id": "house-edge",
+            "pros": [
+             "More space and a garden",
+             "Quieter streets, usually better value per m²"
+            ],
+            "summary": "I will build the plan around a house search in the outer districts, with a commute and school check up front.",
+            "title": "House at the edge of the city"
+           },
+           {
+            "cons": [
+             "Search limited to a few school catchments",
+             "Less choice of homes"
+            ],
+            "id": "rental-school",
+            "pros": [
+             "Short school run for two children",
+             "The school place is secured before the lease",
+             "Can be a flat or a house, whichever fits the school"
+            ],
+            "summary": "I will build the plan the other way round: choose the school first, then a rental within walking distance.",
+            "title": "Rental near a school"
+           }
+          ],
+          "question": "What kind of home should we look for in Berlin?",
+          "recommended": "rental-school",
+          "why": "With two children the school run shapes every weekday, and choosing the school first means the home search follows the one thing that is hardest to change later."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "> **Info: The home choice sets the order**\n>\n> With two children, where you live and which school they get are linked. Pick the home type first, then I will lock the milestones and dates for March 2027.\n\n1. **Fix the home shortlist and book viewings** (due January 2027, in progress)\n   - Shortlist of 8–10 homes\n   - Viewings booked, one trip to Berlin if needed\n2. **School and childcare registration** (due February 2027, to do)\n   - School places requested for both children\n   - Kita or after-school care applied for\n3. **Book the move and removals** (due Early March 2027, to do)\n   - Moving company booked\n   - Lease signed, deposit and first rent paid\n4. **Move to Berlin and register** (due Mid March 2027, to do)\n   - Keys collected\n   - Anmeldung (address registration) appointment booked\n5. **Settle in** (due End of March 2027, to do)\n   - Utilities and internet on\n   - Tax ID received, GP and dentist found\n\n**What kind of home should we look for in Berlin?**\n\n- **Flat in the centre**: I will build the plan around a central flat search — viewings first, then schools within reach of the flat.\n  - Pros: No commute, everything on foot or by U-Bahn; Easy for appointments and paperwork in the first months\n  - Cons: Smaller for four, often pricier per m²; Less outdoor space for the children\n- **House at the edge of the city**: I will build the plan around a house search in the outer districts, with a commute and school check up front.\n  - Pros: More space and a garden; Quieter streets, usually better value per m²\n  - Cons: Longer commute, a car may become necessary; School places in outer districts can be just as tight\n- **Rental near a school** (recommended): I will build the plan the other way round: choose the school first, then a rental within walking distance.\n  - Pros: Short school run for two children; The school place is secured before the lease; Can be a flat or a house, whichever fits the school\n  - Cons: Search limited to a few school catchments; Less choice of homes\n\nRecommended: **Rental near a school**. With two children the school run shapes every weekday, and choosing the school first means the home search follows the one thing that is hardest to change later.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "5f6742dd-b8d1-4d88-98be-a845c8fe4525",
+    "threadId": "visitor-32fa04dea5e4f08826e09982cb982b60",
+    "type": "RUN_FINISHED"
+   }
+  ],
+  "9a4e6832-2a0e-471d-afbe-8567ba791055": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "55285ed0-169c-4ec5-bd78-0de1be3b7f7a",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "milestones_1",
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "Berlin's regular registration for grade 1 in August 2027 ran 5–16 October 2026. If either child starts grade 1 next August, contact the school authority for a late place now — school and flat search both wait on it.",
+          "title": "Grade-1 registration has already closed",
+          "tone": "warning"
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "deliverables": [
+             "Late grade-1 registration filed if needed",
+             "3–4 schools picked, each with its catchment",
+             "Kita and after-school care applications started"
+            ],
+            "due": "January 2027",
+            "status": "doing",
+            "title": "Confirm school places and catchments"
+           },
+           {
+            "deliverables": [
+             "8–10 flats inside the catchment",
+             "Viewings booked, one trip to Berlin if needed"
+            ],
+            "due": "February 2027",
+            "status": "todo",
+            "title": "Shortlist flats inside the chosen catchment"
+           },
+           {
+            "deliverables": [
+             "Lease signed, deposit and first rent paid",
+             "Moving company booked"
+            ],
+            "due": "Late February 2027",
+            "status": "todo",
+            "title": "Sign the lease and book the move"
+           },
+           {
+            "deliverables": [
+             "Keys collected",
+             "Anmeldung (address registration) appointment booked",
+             "Children enrolled at the school with the confirmation letter"
+            ],
+            "due": "Mid March 2027",
+            "status": "todo",
+            "title": "Move to Berlin and register"
+           },
+           {
+            "deliverables": [
+             "Utilities and internet on",
+             "Tax ID received, GP and dentist found"
+            ],
+            "due": "End of March 2027",
+            "status": "todo",
+            "title": "Settle in"
+           }
+          ]
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "Tight for 3 rooms in Berlin; competition is heaviest here",
+             "May have to compromise on size or commute"
+            ],
+            "id": "under-1500",
+            "pros": [
+             "Keeps rent under about a third of a typical dual income",
+             "More flats per viewing trip"
+            ],
+            "summary": "I will filter to 3-room flats in outer districts and edge-of-catchment streets. Expect a longer search, 8–12 weeks.",
+            "title": "Up to €1,500 warm"
+           },
+           {
+            "cons": [
+             "Top of the range needs a solid income proof (Mietschuldenfreiheitsbescheinigung, payslips)",
+             "Some popular catchments still run higher"
+            ],
+            "id": "1500-2000",
+            "pros": [
+             "Covers most 75–85 m² family flats",
+             "Realistic to sign within 6–8 weeks"
+            ],
+            "summary": "I will search across most 3-room family flats inside the catchment, Altbau and new builds. This is where most listings sit.",
+            "title": "€1,500–2,000 warm"
+           },
+           {
+            "cons": [
+             "Highest monthly cost, and the deposit is 3 months' cold rent",
+             "Less need to be near the school; commute is a weaker constraint"
+            ],
+            "id": "over-2000",
+            "pros": [
+             "Fastest route to a signed lease",
+             "More space, often with a balcony or garden access"
+            ],
+            "summary": "I will include central districts and larger 4-room flats, aiming to sign quickly.",
+            "title": "€2,000+ warm"
+           }
+          ],
+          "question": "What monthly rent budget should the flat search use?",
+          "recommended": "1500-2000",
+          "why": "Most 3-room family flats inside a Berlin catchment list in this range, so it gives you the widest choice without stretching the budget."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "> **Warning: Grade-1 registration has already closed**\n>\n> Berlin's regular registration for grade 1 in August 2027 ran 5–16 October 2026. If either child starts grade 1 next August, contact the school authority for a late place now — school and flat search both wait on it.\n\n1. **Confirm school places and catchments** (due January 2027, in progress)\n   - Late grade-1 registration filed if needed\n   - 3–4 schools picked, each with its catchment\n   - Kita and after-school care applications started\n2. **Shortlist flats inside the chosen catchment** (due February 2027, to do)\n   - 8–10 flats inside the catchment\n   - Viewings booked, one trip to Berlin if needed\n3. **Sign the lease and book the move** (due Late February 2027, to do)\n   - Lease signed, deposit and first rent paid\n   - Moving company booked\n4. **Move to Berlin and register** (due Mid March 2027, to do)\n   - Keys collected\n   - Anmeldung (address registration) appointment booked\n   - Children enrolled at the school with the confirmation letter\n5. **Settle in** (due End of March 2027, to do)\n   - Utilities and internet on\n   - Tax ID received, GP and dentist found\n\n**What monthly rent budget should the flat search use?**\n\n- **Up to €1,500 warm**: I will filter to 3-room flats in outer districts and edge-of-catchment streets. Expect a longer search, 8–12 weeks.\n  - Pros: Keeps rent under about a third of a typical dual income; More flats per viewing trip\n  - Cons: Tight for 3 rooms in Berlin; competition is heaviest here; May have to compromise on size or commute\n- **€1,500–2,000 warm** (recommended): I will search across most 3-room family flats inside the catchment, Altbau and new builds. This is where most listings sit.\n  - Pros: Covers most 75–85 m² family flats; Realistic to sign within 6–8 weeks\n  - Cons: Top of the range needs a solid income proof (Mietschuldenfreiheitsbescheinigung, payslips); Some popular catchments still run higher\n- **€2,000+ warm**: I will include central districts and larger 4-room flats, aiming to sign quickly.\n  - Pros: Fastest route to a signed lease; More space, often with a balcony or garden access\n  - Cons: Highest monthly cost, and the deposit is 3 months' cold rent; Less need to be near the school; commute is a weaker constraint\n\nRecommended: **€1,500–2,000 warm**. Most 3-room family flats inside a Berlin catchment list in this range, so it gives you the widest choice without stretching the budget.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "9a4e6832-2a0e-471d-afbe-8567ba791055",
+    "threadId": "visitor-32fa04dea5e4f08826e09982cb982b60",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "5f6742dd-b8d1-4d88-98be-a845c8fe4525": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "With two children, where you live and which school they get are linked. Pick the home type first, then I will lock the milestones and dates for March 2027.",
+       "title": "The home choice sets the order",
+       "tone": "info"
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "deliverables": [
+          "Shortlist of 8–10 homes",
+          "Viewings booked, one trip to Berlin if needed"
+         ],
+         "due": "January 2027",
+         "status": "doing",
+         "title": "Fix the home shortlist and book viewings"
+        },
+        {
+         "deliverables": [
+          "School places requested for both children",
+          "Kita or after-school care applied for"
+         ],
+         "due": "February 2027",
+         "title": "School and childcare registration"
+        },
+        {
+         "deliverables": [
+          "Moving company booked",
+          "Lease signed, deposit and first rent paid"
+         ],
+         "due": "Early March 2027",
+         "title": "Book the move and removals"
+        },
+        {
+         "deliverables": [
+          "Keys collected",
+          "Anmeldung (address registration) appointment booked"
+         ],
+         "due": "Mid March 2027",
+         "title": "Move to Berlin and register"
+        },
+        {
+         "deliverables": [
+          "Utilities and internet on",
+          "Tax ID received, GP and dentist found"
+         ],
+         "due": "End of March 2027",
+         "title": "Settle in"
+        }
+       ]
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "cons": [
+          "Smaller for four, often pricier per m²",
+          "Less outdoor space for the children"
+         ],
+         "id": "flat-centre",
+         "pros": [
+          "No commute, everything on foot or by U-Bahn",
+          "Easy for appointments and paperwork in the first months"
+         ],
+         "summary": "I will build the plan around a central flat search — viewings first, then schools within reach of the flat.",
+         "title": "Flat in the centre"
+        },
+        {
+         "cons": [
+          "Longer commute, a car may become necessary",
+          "School places in outer districts can be just as tight"
+         ],
+         "id": "house-edge",
+         "pros": [
+          "More space and a garden",
+          "Quieter streets, usually better value per m²"
+         ],
+         "summary": "I will build the plan around a house search in the outer districts, with a commute and school check up front.",
+         "title": "House at the edge of the city"
+        },
+        {
+         "cons": [
+          "Search limited to a few school catchments",
+          "Less choice of homes"
+         ],
+         "id": "rental-school",
+         "pros": [
+          "Short school run for two children",
+          "The school place is secured before the lease",
+          "Can be a flat or a house, whichever fits the school"
+         ],
+         "summary": "I will build the plan the other way round: choose the school first, then a rental within walking distance.",
+         "title": "Rental near a school"
+        }
+       ],
+       "question": "What kind of home should we look for in Berlin?",
+       "recommended": "rental-school",
+       "why": "With two children the school run shapes every weekday, and choosing the school first means the home search follows the one thing that is hardest to change later."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-26T23:53:19.798902Z",
+    "fallback": false,
+    "id": "7ff2f23f-f5f2-4d44-b3b5-2f1370d32b58",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "milestones_1",
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "With two children, where you live and which school they get are linked. Pick the home type first, then I will lock the milestones and dates for March 2027.",
+         "title": "The home choice sets the order",
+         "tone": "info"
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "deliverables": [
+            "Shortlist of 8–10 homes",
+            "Viewings booked, one trip to Berlin if needed"
+           ],
+           "due": "January 2027",
+           "status": "doing",
+           "title": "Fix the home shortlist and book viewings"
+          },
+          {
+           "deliverables": [
+            "School places requested for both children",
+            "Kita or after-school care applied for"
+           ],
+           "due": "February 2027",
+           "title": "School and childcare registration"
+          },
+          {
+           "deliverables": [
+            "Moving company booked",
+            "Lease signed, deposit and first rent paid"
+           ],
+           "due": "Early March 2027",
+           "title": "Book the move and removals"
+          },
+          {
+           "deliverables": [
+            "Keys collected",
+            "Anmeldung (address registration) appointment booked"
+           ],
+           "due": "Mid March 2027",
+           "title": "Move to Berlin and register"
+          },
+          {
+           "deliverables": [
+            "Utilities and internet on",
+            "Tax ID received, GP and dentist found"
+           ],
+           "due": "End of March 2027",
+           "title": "Settle in"
+          }
+         ]
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "Smaller for four, often pricier per m²",
+            "Less outdoor space for the children"
+           ],
+           "id": "flat-centre",
+           "pros": [
+            "No commute, everything on foot or by U-Bahn",
+            "Easy for appointments and paperwork in the first months"
+           ],
+           "summary": "I will build the plan around a central flat search — viewings first, then schools within reach of the flat.",
+           "title": "Flat in the centre"
+          },
+          {
+           "cons": [
+            "Longer commute, a car may become necessary",
+            "School places in outer districts can be just as tight"
+           ],
+           "id": "house-edge",
+           "pros": [
+            "More space and a garden",
+            "Quieter streets, usually better value per m²"
+           ],
+           "summary": "I will build the plan around a house search in the outer districts, with a commute and school check up front.",
+           "title": "House at the edge of the city"
+          },
+          {
+           "cons": [
+            "Search limited to a few school catchments",
+            "Less choice of homes"
+           ],
+           "id": "rental-school",
+           "pros": [
+            "Short school run for two children",
+            "The school place is secured before the lease",
+            "Can be a flat or a house, whichever fits the school"
+           ],
+           "summary": "I will build the plan the other way round: choose the school first, then a rental within walking distance.",
+           "title": "Rental near a school"
+          }
+         ],
+         "question": "What kind of home should we look for in Berlin?",
+         "recommended": "rental-school",
+         "why": "With two children the school run shapes every weekday, and choosing the school first means the home search follows the one thing that is hardest to change later."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "> **Info: The home choice sets the order**\n>\n> With two children, where you live and which school they get are linked. Pick the home type first, then I will lock the milestones and dates for March 2027.\n\n1. **Fix the home shortlist and book viewings** (due January 2027, in progress)\n   - Shortlist of 8–10 homes\n   - Viewings booked, one trip to Berlin if needed\n2. **School and childcare registration** (due February 2027, to do)\n   - School places requested for both children\n   - Kita or after-school care applied for\n3. **Book the move and removals** (due Early March 2027, to do)\n   - Moving company booked\n   - Lease signed, deposit and first rent paid\n4. **Move to Berlin and register** (due Mid March 2027, to do)\n   - Keys collected\n   - Anmeldung (address registration) appointment booked\n5. **Settle in** (due End of March 2027, to do)\n   - Utilities and internet on\n   - Tax ID received, GP and dentist found\n\n**What kind of home should we look for in Berlin?**\n\n- **Flat in the centre**: I will build the plan around a central flat search — viewings first, then schools within reach of the flat.\n  - Pros: No commute, everything on foot or by U-Bahn; Easy for appointments and paperwork in the first months\n  - Cons: Smaller for four, often pricier per m²; Less outdoor space for the children\n- **House at the edge of the city**: I will build the plan around a house search in the outer districts, with a commute and school check up front.\n  - Pros: More space and a garden; Quieter streets, usually better value per m²\n  - Cons: Longer commute, a car may become necessary; School places in outer districts can be just as tight\n- **Rental near a school** (recommended): I will build the plan the other way round: choose the school first, then a rental within walking distance.\n  - Pros: Short school run for two children; The school place is secured before the lease; Can be a flat or a house, whichever fits the school\n  - Cons: Search limited to a few school catchments; Less choice of homes\n\nRecommended: **Rental near a school**. With two children the school run shapes every weekday, and choosing the school first means the home search follows the one thing that is hardest to change later.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ],
+  "9a4e6832-2a0e-471d-afbe-8567ba791055": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "Berlin's regular registration for grade 1 in August 2027 ran 5–16 October 2026. If either child starts grade 1 next August, contact the school authority for a late place now — school and flat search both wait on it.",
+       "title": "Grade-1 registration has already closed",
+       "tone": "warning"
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "deliverables": [
+          "Late grade-1 registration filed if needed",
+          "3–4 schools picked, each with its catchment",
+          "Kita and after-school care applications started"
+         ],
+         "due": "January 2027",
+         "status": "doing",
+         "title": "Confirm school places and catchments"
+        },
+        {
+         "deliverables": [
+          "8–10 flats inside the catchment",
+          "Viewings booked, one trip to Berlin if needed"
+         ],
+         "due": "February 2027",
+         "status": "todo",
+         "title": "Shortlist flats inside the chosen catchment"
+        },
+        {
+         "deliverables": [
+          "Lease signed, deposit and first rent paid",
+          "Moving company booked"
+         ],
+         "due": "Late February 2027",
+         "status": "todo",
+         "title": "Sign the lease and book the move"
+        },
+        {
+         "deliverables": [
+          "Keys collected",
+          "Anmeldung (address registration) appointment booked",
+          "Children enrolled at the school with the confirmation letter"
+         ],
+         "due": "Mid March 2027",
+         "status": "todo",
+         "title": "Move to Berlin and register"
+        },
+        {
+         "deliverables": [
+          "Utilities and internet on",
+          "Tax ID received, GP and dentist found"
+         ],
+         "due": "End of March 2027",
+         "status": "todo",
+         "title": "Settle in"
+        }
+       ]
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "cons": [
+          "Tight for 3 rooms in Berlin; competition is heaviest here",
+          "May have to compromise on size or commute"
+         ],
+         "id": "under-1500",
+         "pros": [
+          "Keeps rent under about a third of a typical dual income",
+          "More flats per viewing trip"
+         ],
+         "summary": "I will filter to 3-room flats in outer districts and edge-of-catchment streets. Expect a longer search, 8–12 weeks.",
+         "title": "Up to €1,500 warm"
+        },
+        {
+         "cons": [
+          "Top of the range needs a solid income proof (Mietschuldenfreiheitsbescheinigung, payslips)",
+          "Some popular catchments still run higher"
+         ],
+         "id": "1500-2000",
+         "pros": [
+          "Covers most 75–85 m² family flats",
+          "Realistic to sign within 6–8 weeks"
+         ],
+         "summary": "I will search across most 3-room family flats inside the catchment, Altbau and new builds. This is where most listings sit.",
+         "title": "€1,500–2,000 warm"
+        },
+        {
+         "cons": [
+          "Highest monthly cost, and the deposit is 3 months' cold rent",
+          "Less need to be near the school; commute is a weaker constraint"
+         ],
+         "id": "over-2000",
+         "pros": [
+          "Fastest route to a signed lease",
+          "More space, often with a balcony or garden access"
+         ],
+         "summary": "I will include central districts and larger 4-room flats, aiming to sign quickly.",
+         "title": "€2,000+ warm"
+        }
+       ],
+       "question": "What monthly rent budget should the flat search use?",
+       "recommended": "1500-2000",
+       "why": "Most 3-room family flats inside a Berlin catchment list in this range, so it gives you the widest choice without stretching the budget."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-26T23:53:39.861295Z",
+    "fallback": false,
+    "id": "55285ed0-169c-4ec5-bd78-0de1be3b7f7a",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "milestones_1",
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "Berlin's regular registration for grade 1 in August 2027 ran 5–16 October 2026. If either child starts grade 1 next August, contact the school authority for a late place now — school and flat search both wait on it.",
+         "title": "Grade-1 registration has already closed",
+         "tone": "warning"
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "deliverables": [
+            "Late grade-1 registration filed if needed",
+            "3–4 schools picked, each with its catchment",
+            "Kita and after-school care applications started"
+           ],
+           "due": "January 2027",
+           "status": "doing",
+           "title": "Confirm school places and catchments"
+          },
+          {
+           "deliverables": [
+            "8–10 flats inside the catchment",
+            "Viewings booked, one trip to Berlin if needed"
+           ],
+           "due": "February 2027",
+           "status": "todo",
+           "title": "Shortlist flats inside the chosen catchment"
+          },
+          {
+           "deliverables": [
+            "Lease signed, deposit and first rent paid",
+            "Moving company booked"
+           ],
+           "due": "Late February 2027",
+           "status": "todo",
+           "title": "Sign the lease and book the move"
+          },
+          {
+           "deliverables": [
+            "Keys collected",
+            "Anmeldung (address registration) appointment booked",
+            "Children enrolled at the school with the confirmation letter"
+           ],
+           "due": "Mid March 2027",
+           "status": "todo",
+           "title": "Move to Berlin and register"
+          },
+          {
+           "deliverables": [
+            "Utilities and internet on",
+            "Tax ID received, GP and dentist found"
+           ],
+           "due": "End of March 2027",
+           "status": "todo",
+           "title": "Settle in"
+          }
+         ]
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "Tight for 3 rooms in Berlin; competition is heaviest here",
+            "May have to compromise on size or commute"
+           ],
+           "id": "under-1500",
+           "pros": [
+            "Keeps rent under about a third of a typical dual income",
+            "More flats per viewing trip"
+           ],
+           "summary": "I will filter to 3-room flats in outer districts and edge-of-catchment streets. Expect a longer search, 8–12 weeks.",
+           "title": "Up to €1,500 warm"
+          },
+          {
+           "cons": [
+            "Top of the range needs a solid income proof (Mietschuldenfreiheitsbescheinigung, payslips)",
+            "Some popular catchments still run higher"
+           ],
+           "id": "1500-2000",
+           "pros": [
+            "Covers most 75–85 m² family flats",
+            "Realistic to sign within 6–8 weeks"
+           ],
+           "summary": "I will search across most 3-room family flats inside the catchment, Altbau and new builds. This is where most listings sit.",
+           "title": "€1,500–2,000 warm"
+          },
+          {
+           "cons": [
+            "Highest monthly cost, and the deposit is 3 months' cold rent",
+            "Less need to be near the school; commute is a weaker constraint"
+           ],
+           "id": "over-2000",
+           "pros": [
+            "Fastest route to a signed lease",
+            "More space, often with a balcony or garden access"
+           ],
+           "summary": "I will include central districts and larger 4-room flats, aiming to sign quickly.",
+           "title": "€2,000+ warm"
+          }
+         ],
+         "question": "What monthly rent budget should the flat search use?",
+         "recommended": "1500-2000",
+         "why": "Most 3-room family flats inside a Berlin catchment list in this range, so it gives you the widest choice without stretching the budget."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "> **Warning: Grade-1 registration has already closed**\n>\n> Berlin's regular registration for grade 1 in August 2027 ran 5–16 October 2026. If either child starts grade 1 next August, contact the school authority for a late place now — school and flat search both wait on it.\n\n1. **Confirm school places and catchments** (due January 2027, in progress)\n   - Late grade-1 registration filed if needed\n   - 3–4 schools picked, each with its catchment\n   - Kita and after-school care applications started\n2. **Shortlist flats inside the chosen catchment** (due February 2027, to do)\n   - 8–10 flats inside the catchment\n   - Viewings booked, one trip to Berlin if needed\n3. **Sign the lease and book the move** (due Late February 2027, to do)\n   - Lease signed, deposit and first rent paid\n   - Moving company booked\n4. **Move to Berlin and register** (due Mid March 2027, to do)\n   - Keys collected\n   - Anmeldung (address registration) appointment booked\n   - Children enrolled at the school with the confirmation letter\n5. **Settle in** (due End of March 2027, to do)\n   - Utilities and internet on\n   - Tax ID received, GP and dentist found\n\n**What monthly rent budget should the flat search use?**\n\n- **Up to €1,500 warm**: I will filter to 3-room flats in outer districts and edge-of-catchment streets. Expect a longer search, 8–12 weeks.\n  - Pros: Keeps rent under about a third of a typical dual income; More flats per viewing trip\n  - Cons: Tight for 3 rooms in Berlin; competition is heaviest here; May have to compromise on size or commute\n- **€1,500–2,000 warm** (recommended): I will search across most 3-room family flats inside the catchment, Altbau and new builds. This is where most listings sit.\n  - Pros: Covers most 75–85 m² family flats; Realistic to sign within 6–8 weeks\n  - Cons: Top of the range needs a solid income proof (Mietschuldenfreiheitsbescheinigung, payslips); Some popular catchments still run higher\n- **€2,000+ warm**: I will include central districts and larger 4-room flats, aiming to sign quickly.\n  - Pros: Fastest route to a signed lease; More space, often with a balcony or garden access\n  - Cons: Highest monthly cost, and the deposit is 3 months' cold rent; Less need to be near the school; commute is a weaker constraint\n\nRecommended: **€1,500–2,000 warm**. Most 3-room family flats inside a Berlin catchment list in this range, so it gives you the widest choice without stretching the budget.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ]
+ },
+ "wakes": {
+  "9a4e6832-2a0e-471d-afbe-8567ba791055": {
+   "task": "You asked: What kind of home should we look for in Berlin? The person chose: Rental near a school [rental-school] (your recommendation).",
+   "outcome": "done",
+   "answer": "Because you chose a rental near a school, the plan now runs school-first: school places and catchments in January, then a flat inside the catchment you pick in February.\n\nOne thing is urgent: if either child starts grade 1 in August 2027, the regular registration window (5–16 October 2026) has already closed, so a late registration with the school authority comes first.\n\nThe rent budget question is on the canvas — pick one and I will set the flat search and dates around it."
+  }
+ },
+ "first": "5f6742dd-b8d1-4d88-98be-a845c8fe4525",
+ "answer": {
+  "status": 200,
+  "body": {
+   "answer": {
+    "choice": "rental-school"
+   },
+   "status": "answered",
+   "woken": true
+  },
+  "text": "{\"answer\":{\"choice\":\"rental-school\"},\"status\":\"answered\",\"woken\":true}"
+ },
+ "next": "9a4e6832-2a0e-471d-afbe-8567ba791055"
+}

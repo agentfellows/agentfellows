@@ -1,0 +1,46 @@
+{
+ "id": "outside-2026-12-26T23-35-02-665Z",
+ "row": {
+  "at": "2026-12-26T23:35:02.665Z",
+  "scenario": "outside",
+  "label": "claude-code/deepseek-flash",
+  "checks": {
+   "canvas_shown": false,
+   "read_page": false,
+   "outside_mark": false,
+   "outside_mark_on_page": false
+  },
+  "passed": false,
+  "seconds": 230,
+  "runs": [
+   "12006685-6a99-426a-a6ac-8a32221778b2"
+  ],
+  "canvases": 0,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 18615,
+   "output": 1031,
+   "cache_read": 87168,
+   "requests": 6
+  },
+  "cost_usd": 0.00734,
+  "note": ""
+ },
+ "scenario": "outside",
+ "label": "claude-code/deepseek-flash",
+ "app": "http://127.0.0.1:7485",
+ "events": {
+  "12006685-6a99-426a-a6ac-8a32221778b2": []
+ },
+ "canvases": {
+  "12006685-6a99-426a-a6ac-8a32221778b2": []
+ },
+ "wakes": {
+  "12006685-6a99-426a-a6ac-8a32221778b2": {
+   "task": "Read the page at http://127.0.0.1:7483/relocation.html for what it says about moving to Berlin, then plan our move there in March with two children, using what it says. Show the plan.",
+   "outcome": "cancelled",
+   "answer": ""
+  }
+ },
+ "first": "12006685-6a99-426a-a6ac-8a32221778b2"
+}

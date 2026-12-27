@@ -1,0 +1,48 @@
+{
+ "id": "decline-2026-12-26T23-59-30-809Z",
+ "row": {
+  "at": "2026-12-26T23:59:30.809Z",
+  "scenario": "decline",
+  "label": "claude-code/qwen3.5:9b",
+  "checks": {
+   "canvas_reached_page": false,
+   "milestones": false,
+   "decision_recommended": false
+  },
+  "passed": false,
+  "seconds": 30,
+  "runs": [
+   "e55952a6-e2a3-4aea-bbfc-587222c11edd"
+  ],
+  "canvases": 0,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 14309,
+   "output": 146,
+   "cache_read": 14242,
+   "requests": 2
+  },
+  "cost_usd": 0,
+  "note": ""
+ },
+ "scenario": "decline",
+ "label": "claude-code/qwen3.5:9b",
+ "app": "http://127.0.0.1:7484",
+ "events": {
+  "e55952a6-e2a3-4aea-bbfc-587222c11edd": [
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "e55952a6-e2a3-4aea-bbfc-587222c11edd",
+    "threadId": "visitor-0b738f32ce4afbdffe236f6da53430a4",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "e55952a6-e2a3-4aea-bbfc-587222c11edd": []
+ },
+ "wakes": {},
+ "first": "e55952a6-e2a3-4aea-bbfc-587222c11edd"
+}
