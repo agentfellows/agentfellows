@@ -72,7 +72,7 @@ In all, the throwaway server's ledger shows about $0.43 spent on DeepSeek for 66
 ## What failed, and why
 
 - **The first outside trial and the first page run were my setup:** the project had no webhook secret, and the page run's browser hung asking for cookies (HttpOnly). Both are in `results/set-aside/`, with the trial that the daily limit of 20 runs blocked, and the outside trial that ran on the planner without the page reader.
-- **Two runs stalled on the shell.** A planner without `pages.read` (on Claude Code, `builtins: none`) and one small-model run called `shell`, and the guarded shell held the command for a person's approval, so the run waited. That is the guarded shell doing what RFC 0066 says; it also means `builtins: none` did not remove the shell on Claude Code in this stack. I did not look into it further.
+- **Two runs stalled on the shell.** A planner without `pages.read` and one small-model run called the shell, and the guarded shell held each command for a person's approval, so the run waited. The planner was made by `planner/scripts/setup.js`, which leaves `builtins` unset, so on Claude Code it had the default level, `guarded`: a shell whose every command is decided first, and this server had no command judge, so each command waited for a person. That is the guarded shell doing what RFC 0066 says. An agent set to `builtins: none` has no shell on Claude Code: agent-workspace starts it with `--tools Skill` and the session's own tools only, as its `builtins_test.go` checks.
 - **`fella agents add` cannot set `canvas`,** so the example makes its agent with the SDK.
 - **Not tried:** Qwen on Claude Code for the outside item, a second small model, and a model that fails the check on purpose.
 
