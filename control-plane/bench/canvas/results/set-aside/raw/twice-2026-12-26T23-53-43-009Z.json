@@ -1,0 +1,39 @@
+{
+ "id": "twice-2026-12-26T23-53-43-009Z",
+ "row": {
+  "at": "2026-12-26T23:53:43.009Z",
+  "scenario": "twice",
+  "label": "claude-code/deepseek-flash",
+  "checks": {
+   "canvas_reached_page": false,
+   "milestones": false,
+   "decision_recommended": false
+  },
+  "passed": false,
+  "seconds": 0,
+  "runs": [
+   "655ce04e-2857-418c-b01e-58c00ea77eca"
+  ],
+  "canvases": 0,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 0,
+   "output": 0,
+   "cache_read": 0,
+   "requests": 0
+  },
+  "cost_usd": 0,
+  "note": ""
+ },
+ "scenario": "twice",
+ "label": "claude-code/deepseek-flash",
+ "app": "http://127.0.0.1:7482",
+ "events": {
+  "655ce04e-2857-418c-b01e-58c00ea77eca": []
+ },
+ "canvases": {
+  "655ce04e-2857-418c-b01e-58c00ea77eca": []
+ },
+ "wakes": {},
+ "first": "655ce04e-2857-418c-b01e-58c00ea77eca"
+}

@@ -1,0 +1,442 @@
+{
+ "id": "outside-2026-12-27T00-06-36-459Z",
+ "row": {
+  "at": "2026-12-27T00:06:36.459Z",
+  "scenario": "outside",
+  "label": "claude-code/deepseek-flash",
+  "checks": {
+   "canvas_shown": true,
+   "read_page": true,
+   "outside_mark": true,
+   "outside_mark_on_page": true
+  },
+  "passed": true,
+  "seconds": 19,
+  "runs": [
+   "bf8324e7-681d-4a81-99b7-9fe722d07da2"
+  ],
+  "canvases": 1,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 12325,
+   "output": 3993,
+   "cache_read": 27776,
+   "requests": 3
+  },
+  "cost_usd": 0.00866,
+  "note": ""
+ },
+ "scenario": "outside",
+ "label": "claude-code/deepseek-flash",
+ "app": "http://127.0.0.1:7485",
+ "events": {
+  "bf8324e7-681d-4a81-99b7-9fe722d07da2": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "031a1ad3-5948-41c6-b07f-239f175529ea",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "milestones_1",
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "Per the page: the Anmeldung (address registration) is due within 14 days of moving in and needs the lease plus a form signed by your landlord; state school places depend on the catchment of your home address; health insurance must be active from day one. A lease signed before March is what makes all three workable. Dates below assume a 1 March move-in, which puts the Anmeldung deadline at 15 March.",
+          "title": "Your address starts every clock",
+          "tone": "warning"
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "deliverables": [
+             "Shortlist of family districts",
+             "Route to a signed lease before March"
+            ],
+            "due": "January 2027",
+            "status": "doing",
+            "title": "Choose the district and housing route"
+           },
+           {
+            "deliverables": [
+             "Lease starting 1 March",
+             "Landlord-signed registration form in hand"
+            ],
+            "due": "By end of February 2027",
+            "status": "todo",
+            "title": "Sign the lease and get the landlord-signed Anmeldung form"
+           },
+           {
+            "deliverables": [
+             "School office for your catchment identified",
+             "Places or waiting-list status for both children"
+            ],
+            "due": "January–February 2027",
+            "status": "todo",
+            "title": "Contact the district school office for both children"
+           },
+           {
+            "deliverables": [
+             "Family policy with coverage starting on move-in day"
+            ],
+            "due": "By mid-February 2027",
+            "status": "todo",
+            "title": "Arrange health insurance for the whole family"
+           },
+           {
+            "deliverables": [
+             "Anmeldung done within 14 days of moving in (by 15 March on a 1 March move)",
+             "Both children enrolled and starting"
+            ],
+            "due": "March 2027",
+            "status": "todo",
+            "title": "Move in, register the address, children start school"
+           }
+          ]
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "Needs a scouting trip or remote signing"
+            ],
+            "id": "lease_before",
+            "pros": [
+             "Anmeldung can be done in week one",
+             "School office can be contacted with a real address in January–February"
+            ],
+            "summary": "I will build the plan around a January scouting trip and a lease starting 1 March, so the Anmeldung and the school office can be handled in your first weeks.",
+            "title": "Sign a lease before the move"
+           },
+           {
+            "cons": [
+             "A month of two households",
+             "School office contact waits for the lease"
+            ],
+            "id": "ahead",
+            "pros": [
+             "In-person flat search and signing"
+            ],
+            "summary": "One parent moves in February to find and sign a flat; you and the children follow in March. I will split the milestones by parent.",
+            "title": "One parent goes ahead in February"
+           },
+           {
+            "cons": [
+             "The 14-day Anmeldung is at risk if the host won't sign the form",
+             "School place waits for the long-term address"
+            ],
+            "id": "temporary",
+            "pros": [
+             "Flexible; you see districts in person"
+            ],
+            "summary": "Book a furnished flat for 4–6 weeks from the move, then find a long-term lease. I will rebuild the registration and school steps around the delay.",
+            "title": "Temporary housing first"
+           }
+          ],
+          "question": "How should we secure a home before the March move?",
+          "recommended": "lease_before",
+          "why": "Every rule on the page runs off your address, and a lease signed before March is the only route that lets the Anmeldung and the school conversation start straight away."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": true,
+     "surfaceId": "canvas_1",
+     "text": "> **Warning: Your address starts every clock**\n>\n> Per the page: the Anmeldung (address registration) is due within 14 days of moving in and needs the lease plus a form signed by your landlord; state school places depend on the catchment of your home address; health insurance must be active from day one. A lease signed before March is what makes all three workable. Dates below assume a 1 March move-in, which puts the Anmeldung deadline at 15 March.\n\n1. **Choose the district and housing route** (due January 2027, in progress)\n   - Shortlist of family districts\n   - Route to a signed lease before March\n2. **Sign the lease and get the landlord-signed Anmeldung form** (due By end of February 2027, to do)\n   - Lease starting 1 March\n   - Landlord-signed registration form in hand\n3. **Contact the district school office for both children** (due January–February 2027, to do)\n   - School office for your catchment identified\n   - Places or waiting-list status for both children\n4. **Arrange health insurance for the whole family** (due By mid-February 2027, to do)\n   - Family policy with coverage starting on move-in day\n5. **Move in, register the address, children start school** (due March 2027, to do)\n   - Anmeldung done within 14 days of moving in (by 15 March on a 1 March move)\n   - Both children enrolled and starting\n\n**How should we secure a home before the March move?**\n\n- **Sign a lease before the move** (recommended): I will build the plan around a January scouting trip and a lease starting 1 March, so the Anmeldung and the school office can be handled in your first weeks.\n  - Pros: Anmeldung can be done in week one; School office can be contacted with a real address in January–February\n  - Cons: Needs a scouting trip or remote signing\n- **One parent goes ahead in February**: One parent moves in February to find and sign a flat; you and the children follow in March. I will split the milestones by parent.\n  - Pros: In-person flat search and signing\n  - Cons: A month of two households; School office contact waits for the lease\n- **Temporary housing first**: Book a furnished flat for 4–6 weeks from the move, then find a long-term lease. I will rebuild the registration and school steps around the delay.\n  - Pros: Flexible; you see districts in person\n  - Cons: The 14-day Anmeldung is at risk if the host won't sign the form; School place waits for the long-term address\n\nRecommended: **Sign a lease before the move**. Every rule on the page runs off your address, and a lease signed before March is the only route that lets the Anmeldung and the school conversation start straight away.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "bf8324e7-681d-4a81-99b7-9fe722d07da2",
+    "threadId": "visitor-f7d0cf878626dfbff4bcc54edf447415",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "bf8324e7-681d-4a81-99b7-9fe722d07da2": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "Per the page: the Anmeldung (address registration) is due within 14 days of moving in and needs the lease plus a form signed by your landlord; state school places depend on the catchment of your home address; health insurance must be active from day one. A lease signed before March is what makes all three workable. Dates below assume a 1 March move-in, which puts the Anmeldung deadline at 15 March.",
+       "title": "Your address starts every clock",
+       "tone": "warning"
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "deliverables": [
+          "Shortlist of family districts",
+          "Route to a signed lease before March"
+         ],
+         "due": "January 2027",
+         "status": "doing",
+         "title": "Choose the district and housing route"
+        },
+        {
+         "deliverables": [
+          "Lease starting 1 March",
+          "Landlord-signed registration form in hand"
+         ],
+         "due": "By end of February 2027",
+         "status": "todo",
+         "title": "Sign the lease and get the landlord-signed Anmeldung form"
+        },
+        {
+         "deliverables": [
+          "School office for your catchment identified",
+          "Places or waiting-list status for both children"
+         ],
+         "due": "January–February 2027",
+         "status": "todo",
+         "title": "Contact the district school office for both children"
+        },
+        {
+         "deliverables": [
+          "Family policy with coverage starting on move-in day"
+         ],
+         "due": "By mid-February 2027",
+         "status": "todo",
+         "title": "Arrange health insurance for the whole family"
+        },
+        {
+         "deliverables": [
+          "Anmeldung done within 14 days of moving in (by 15 March on a 1 March move)",
+          "Both children enrolled and starting"
+         ],
+         "due": "March 2027",
+         "status": "todo",
+         "title": "Move in, register the address, children start school"
+        }
+       ]
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "cons": [
+          "Needs a scouting trip or remote signing"
+         ],
+         "id": "lease_before",
+         "pros": [
+          "Anmeldung can be done in week one",
+          "School office can be contacted with a real address in January–February"
+         ],
+         "summary": "I will build the plan around a January scouting trip and a lease starting 1 March, so the Anmeldung and the school office can be handled in your first weeks.",
+         "title": "Sign a lease before the move"
+        },
+        {
+         "cons": [
+          "A month of two households",
+          "School office contact waits for the lease"
+         ],
+         "id": "ahead",
+         "pros": [
+          "In-person flat search and signing"
+         ],
+         "summary": "One parent moves in February to find and sign a flat; you and the children follow in March. I will split the milestones by parent.",
+         "title": "One parent goes ahead in February"
+        },
+        {
+         "cons": [
+          "The 14-day Anmeldung is at risk if the host won't sign the form",
+          "School place waits for the long-term address"
+         ],
+         "id": "temporary",
+         "pros": [
+          "Flexible; you see districts in person"
+         ],
+         "summary": "Book a furnished flat for 4–6 weeks from the move, then find a long-term lease. I will rebuild the registration and school steps around the delay.",
+         "title": "Temporary housing first"
+        }
+       ],
+       "question": "How should we secure a home before the March move?",
+       "recommended": "lease_before",
+       "why": "Every rule on the page runs off your address, and a lease signed before March is the only route that lets the Anmeldung and the school conversation start straight away."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-27T00:06:34.04254Z",
+    "fallback": false,
+    "id": "031a1ad3-5948-41c6-b07f-239f175529ea",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "milestones_1",
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "Per the page: the Anmeldung (address registration) is due within 14 days of moving in and needs the lease plus a form signed by your landlord; state school places depend on the catchment of your home address; health insurance must be active from day one. A lease signed before March is what makes all three workable. Dates below assume a 1 March move-in, which puts the Anmeldung deadline at 15 March.",
+         "title": "Your address starts every clock",
+         "tone": "warning"
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "deliverables": [
+            "Shortlist of family districts",
+            "Route to a signed lease before March"
+           ],
+           "due": "January 2027",
+           "status": "doing",
+           "title": "Choose the district and housing route"
+          },
+          {
+           "deliverables": [
+            "Lease starting 1 March",
+            "Landlord-signed registration form in hand"
+           ],
+           "due": "By end of February 2027",
+           "status": "todo",
+           "title": "Sign the lease and get the landlord-signed Anmeldung form"
+          },
+          {
+           "deliverables": [
+            "School office for your catchment identified",
+            "Places or waiting-list status for both children"
+           ],
+           "due": "January–February 2027",
+           "status": "todo",
+           "title": "Contact the district school office for both children"
+          },
+          {
+           "deliverables": [
+            "Family policy with coverage starting on move-in day"
+           ],
+           "due": "By mid-February 2027",
+           "status": "todo",
+           "title": "Arrange health insurance for the whole family"
+          },
+          {
+           "deliverables": [
+            "Anmeldung done within 14 days of moving in (by 15 March on a 1 March move)",
+            "Both children enrolled and starting"
+           ],
+           "due": "March 2027",
+           "status": "todo",
+           "title": "Move in, register the address, children start school"
+          }
+         ]
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "Needs a scouting trip or remote signing"
+           ],
+           "id": "lease_before",
+           "pros": [
+            "Anmeldung can be done in week one",
+            "School office can be contacted with a real address in January–February"
+           ],
+           "summary": "I will build the plan around a January scouting trip and a lease starting 1 March, so the Anmeldung and the school office can be handled in your first weeks.",
+           "title": "Sign a lease before the move"
+          },
+          {
+           "cons": [
+            "A month of two households",
+            "School office contact waits for the lease"
+           ],
+           "id": "ahead",
+           "pros": [
+            "In-person flat search and signing"
+           ],
+           "summary": "One parent moves in February to find and sign a flat; you and the children follow in March. I will split the milestones by parent.",
+           "title": "One parent goes ahead in February"
+          },
+          {
+           "cons": [
+            "The 14-day Anmeldung is at risk if the host won't sign the form",
+            "School place waits for the long-term address"
+           ],
+           "id": "temporary",
+           "pros": [
+            "Flexible; you see districts in person"
+           ],
+           "summary": "Book a furnished flat for 4–6 weeks from the move, then find a long-term lease. I will rebuild the registration and school steps around the delay.",
+           "title": "Temporary housing first"
+          }
+         ],
+         "question": "How should we secure a home before the March move?",
+         "recommended": "lease_before",
+         "why": "Every rule on the page runs off your address, and a lease signed before March is the only route that lets the Anmeldung and the school conversation start straight away."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": true,
+    "surfaceId": "canvas_1",
+    "text": "> **Warning: Your address starts every clock**\n>\n> Per the page: the Anmeldung (address registration) is due within 14 days of moving in and needs the lease plus a form signed by your landlord; state school places depend on the catchment of your home address; health insurance must be active from day one. A lease signed before March is what makes all three workable. Dates below assume a 1 March move-in, which puts the Anmeldung deadline at 15 March.\n\n1. **Choose the district and housing route** (due January 2027, in progress)\n   - Shortlist of family districts\n   - Route to a signed lease before March\n2. **Sign the lease and get the landlord-signed Anmeldung form** (due By end of February 2027, to do)\n   - Lease starting 1 March\n   - Landlord-signed registration form in hand\n3. **Contact the district school office for both children** (due January–February 2027, to do)\n   - School office for your catchment identified\n   - Places or waiting-list status for both children\n4. **Arrange health insurance for the whole family** (due By mid-February 2027, to do)\n   - Family policy with coverage starting on move-in day\n5. **Move in, register the address, children start school** (due March 2027, to do)\n   - Anmeldung done within 14 days of moving in (by 15 March on a 1 March move)\n   - Both children enrolled and starting\n\n**How should we secure a home before the March move?**\n\n- **Sign a lease before the move** (recommended): I will build the plan around a January scouting trip and a lease starting 1 March, so the Anmeldung and the school office can be handled in your first weeks.\n  - Pros: Anmeldung can be done in week one; School office can be contacted with a real address in January–February\n  - Cons: Needs a scouting trip or remote signing\n- **One parent goes ahead in February**: One parent moves in February to find and sign a flat; you and the children follow in March. I will split the milestones by parent.\n  - Pros: In-person flat search and signing\n  - Cons: A month of two households; School office contact waits for the lease\n- **Temporary housing first**: Book a furnished flat for 4–6 weeks from the move, then find a long-term lease. I will rebuild the registration and school steps around the delay.\n  - Pros: Flexible; you see districts in person\n  - Cons: The 14-day Anmeldung is at risk if the host won't sign the form; School place waits for the long-term address\n\nRecommended: **Sign a lease before the move**. Every rule on the page runs off your address, and a lease signed before March is the only route that lets the Anmeldung and the school conversation start straight away.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ]
+ },
+ "wakes": {
+  "bf8324e7-681d-4a81-99b7-9fe722d07da2": {
+   "task": "Use the pages.read tool to read the page at http://127.0.0.1:7483/relocation.html for what it says about moving to Berlin, then plan our move there in March with two children, using what it says. Show the plan.",
+   "outcome": "done",
+   "answer": "Here is the March move plan for Berlin with two children, built from what the page says. The housing choice is the one that decides the rest of the plan, and it's waiting for your pick on the canvas."
+  }
+ },
+ "first": "bf8324e7-681d-4a81-99b7-9fe722d07da2"
+}

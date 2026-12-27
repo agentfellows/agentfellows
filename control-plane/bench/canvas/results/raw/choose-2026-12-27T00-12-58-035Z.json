@@ -1,0 +1,644 @@
+{
+ "id": "choose-2026-12-27T00-12-58-035Z",
+ "row": {
+  "at": "2026-12-27T00:12:58.035Z",
+  "scenario": "choose",
+  "label": "opencode/qwen3.5:9b",
+  "checks": {
+   "canvas_reached_page": true,
+   "milestones": false,
+   "decision_recommended": true,
+   "reopened_open": true,
+   "answer_kept": true,
+   "woken_now": true,
+   "woke": true,
+   "next_canvas": true,
+   "next_builds_on_choice": true,
+   "answer_event_once": true
+  },
+  "passed": false,
+  "seconds": 416,
+  "runs": [
+   "ab08d1f9-f96d-4d95-9d76-0b132e51c7d1",
+   "05df2354-9ec8-4d05-9b94-1c35170b47e4"
+  ],
+  "canvases": 2,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 20475,
+   "output": 13765,
+   "cache_read": 36445,
+   "requests": 6
+  },
+  "cost_usd": 0,
+  "note": ""
+ },
+ "scenario": "choose",
+ "label": "opencode/qwen3.5:9b",
+ "app": "http://127.0.0.1:7486",
+ "events": {
+  "ab08d1f9-f96d-4d95-9d76-0b132e51c7d1": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "c0912f8b-18ee-4470-8b60-1f4fce0a496f",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "decision_1",
+           "keyfacts_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": "Where will we look for accommodation?"
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "We need to choose your housing preference before planning the full move timeline and budget.",
+          "tone": "info"
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "Higher rent",
+             "Less space",
+             "Quieter neighbourhoods farther out"
+            ],
+            "id": "flat-centre",
+            "pros": [
+             "Central location",
+             "Good public transport links",
+             "Urban lifestyle"
+            ],
+            "summary": "Live in Mitte, Friedrichshain or Kreuzberg. Walking distance to sights and nightlife.",
+            "title": "Flat in the centre"
+           },
+           {
+            "cons": [
+             "Longer commute",
+             "Fewer attractions nearby",
+             "Need car or long walks to metro"
+            ],
+            "id": "house-edge",
+            "pros": [
+             "More space for children",
+             "Often more affordable",
+             "Quieter residential area"
+            ],
+            "summary": "Find a family home in districts like Neukölln or Lichtenberg. More space, garden, local schools.",
+            "title": "House at the edge of the city"
+           },
+           {
+            "cons": [
+             "May be more expensive per month",
+             "Temporary housing",
+             "Less sense of belonging"
+            ],
+            "id": "rental-school",
+            "pros": [
+             "Flexibility during search",
+             "Easy to relocate",
+             "Less commitment"
+            ],
+            "summary": "Secure short-term rental while we scout schools and neighborhoods. Flexible for the first 3-6 months.",
+            "title": "Rental near a school"
+           }
+          ],
+          "question": "What kind of home do you want in Berlin?",
+          "recommended": "flat-centre",
+          "why": "Central Berlin is compact and walkable with excellent metro connections, making it easier for you to explore while deciding where the children settle."
+         },
+         {
+          "component": "KeyFacts",
+          "id": "keyfacts_1",
+          "items": [
+           {
+            "label": "Move date",
+            "value": "March 2025"
+           },
+           {
+            "label": "From city",
+            "value": "Lisbon"
+           },
+           {
+            "label": "To city",
+            "value": "Berlin"
+           }
+          ]
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "## Where will we look for accommodation?\n\n> **Info**\n>\n> We need to choose your housing preference before planning the full move timeline and budget.\n\n**What kind of home do you want in Berlin?**\n\n- **Flat in the centre** (recommended): Live in Mitte, Friedrichshain or Kreuzberg. Walking distance to sights and nightlife.\n  - Pros: Central location; Good public transport links; Urban lifestyle\n  - Cons: Higher rent; Less space; Quieter neighbourhoods farther out\n- **House at the edge of the city**: Find a family home in districts like Neukölln or Lichtenberg. More space, garden, local schools.\n  - Pros: More space for children; Often more affordable; Quieter residential area\n  - Cons: Longer commute; Fewer attractions nearby; Need car or long walks to metro\n- **Rental near a school**: Secure short-term rental while we scout schools and neighborhoods. Flexible for the first 3-6 months.\n  - Pros: Flexibility during search; Easy to relocate; Less commitment\n  - Cons: May be more expensive per month; Temporary housing; Less sense of belonging\n\nRecommended: **Flat in the centre**. Central Berlin is compact and walkable with excellent metro connections, making it easier for you to explore while deciding where the children settle.\n\nChoose one option, or none of these. A short note may go with the answer.\n\n- **Move date:** March 2025\n- **From city:** Lisbon\n- **To city:** Berlin"
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "ab08d1f9-f96d-4d95-9d76-0b132e51c7d1",
+    "threadId": "visitor-714556a571b845746260d6ee9d39fa9b",
+    "type": "RUN_FINISHED"
+   }
+  ],
+  "05df2354-9ec8-4d05-9b94-1c35170b47e4": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "d404ce80-bcdc-45ae-894f-edb6306d94e0",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "keyfacts_1",
+           "text_1",
+           "milestones_1",
+           "callout_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "KeyFacts",
+          "id": "keyfacts_1",
+          "items": [
+           {
+            "label": "Housing type chosen",
+            "value": "Flat in centre"
+           },
+           {
+            "label": "Target districts",
+            "value": "Mitte, Friedrichshain, Kreuzberg"
+           },
+           {
+            "label": "Move date",
+            "value": "March 2025"
+           }
+          ]
+         },
+         {
+          "component": "Text",
+          "id": "text_1",
+          "text": "**What changed:** Your flat choice means we'll focus on central Berlin districts with excellent metro links. The full move plan now reflects this preference."
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "due": "November 2024",
+            "status": "todo",
+            "title": "Secure housing in centre"
+           },
+           {
+            "status": "todo",
+            "title": "Rent viewing trips to Berlin"
+           },
+           {
+            "status": "todo",
+            "title": "Move logistics planning"
+           },
+           {
+            "status": "todo",
+            "title": "School selection and registration"
+           }
+          ]
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "Central Berlin is compact and walkable. You'll need to choose a specific neighbourhood next.",
+          "tone": "info"
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "- **Housing type chosen:** Flat in centre\n- **Target districts:** Mitte, Friedrichshain, Kreuzberg\n- **Move date:** March 2025\n\n**What changed:** Your flat choice means we'll focus on central Berlin districts with excellent metro links. The full move plan now reflects this preference.\n\n1. **Secure housing in centre** (due November 2024, to do)\n2. **Rent viewing trips to Berlin** (to do)\n3. **Move logistics planning** (to do)\n4. **School selection and registration** (to do)\n\n> **Info**\n>\n> Central Berlin is compact and walkable. You'll need to choose a specific neighbourhood next."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "05df2354-9ec8-4d05-9b94-1c35170b47e4",
+    "threadId": "visitor-714556a571b845746260d6ee9d39fa9b",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "ab08d1f9-f96d-4d95-9d76-0b132e51c7d1": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "children": [
+        {
+         "component": "Callout",
+         "text": "We need to choose your housing preference before planning the full move timeline and budget.",
+         "tone": "info"
+        },
+        {
+         "component": "Decision",
+         "options": [
+          {
+           "cons": [
+            "Higher rent",
+            "Less space",
+            "Quieter neighbourhoods farther out"
+           ],
+           "id": "flat-centre",
+           "pros": [
+            "Central location",
+            "Good public transport links",
+            "Urban lifestyle"
+           ],
+           "summary": "Live in Mitte, Friedrichshain or Kreuzberg. Walking distance to sights and nightlife.",
+           "title": "Flat in the centre"
+          },
+          {
+           "cons": [
+            "Longer commute",
+            "Fewer attractions nearby",
+            "Need car or long walks to metro"
+           ],
+           "id": "house-edge",
+           "pros": [
+            "More space for children",
+            "Often more affordable",
+            "Quieter residential area"
+           ],
+           "summary": "Find a family home in districts like Neukölln or Lichtenberg. More space, garden, local schools.",
+           "title": "House at the edge of the city"
+          },
+          {
+           "cons": [
+            "May be more expensive per month",
+            "Temporary housing",
+            "Less sense of belonging"
+           ],
+           "id": "rental-school",
+           "pros": [
+            "Flexibility during search",
+            "Easy to relocate",
+            "Less commitment"
+           ],
+           "summary": "Secure short-term rental while we scout schools and neighborhoods. Flexible for the first 3-6 months.",
+           "title": "Rental near a school"
+          }
+         ],
+         "question": "What kind of home do you want in Berlin?",
+         "recommended": "flat-centre",
+         "why": "Central Berlin is compact and walkable with excellent metro connections, making it easier for you to explore while deciding where the children settle."
+        },
+        {
+         "component": "KeyFacts",
+         "items": [
+          {
+           "label": "Move date",
+           "value": "March 2025"
+          },
+          {
+           "label": "From city",
+           "value": "Lisbon"
+          },
+          {
+           "label": "To city",
+           "value": "Berlin"
+          }
+         ]
+        }
+       ],
+       "component": "Section",
+       "title": "Where will we look for accommodation?"
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-27T00:10:31.883819Z",
+    "fallback": false,
+    "id": "c0912f8b-18ee-4470-8b60-1f4fce0a496f",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "decision_1",
+          "keyfacts_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": "Where will we look for accommodation?"
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "We need to choose your housing preference before planning the full move timeline and budget.",
+         "tone": "info"
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "Higher rent",
+            "Less space",
+            "Quieter neighbourhoods farther out"
+           ],
+           "id": "flat-centre",
+           "pros": [
+            "Central location",
+            "Good public transport links",
+            "Urban lifestyle"
+           ],
+           "summary": "Live in Mitte, Friedrichshain or Kreuzberg. Walking distance to sights and nightlife.",
+           "title": "Flat in the centre"
+          },
+          {
+           "cons": [
+            "Longer commute",
+            "Fewer attractions nearby",
+            "Need car or long walks to metro"
+           ],
+           "id": "house-edge",
+           "pros": [
+            "More space for children",
+            "Often more affordable",
+            "Quieter residential area"
+           ],
+           "summary": "Find a family home in districts like Neukölln or Lichtenberg. More space, garden, local schools.",
+           "title": "House at the edge of the city"
+          },
+          {
+           "cons": [
+            "May be more expensive per month",
+            "Temporary housing",
+            "Less sense of belonging"
+           ],
+           "id": "rental-school",
+           "pros": [
+            "Flexibility during search",
+            "Easy to relocate",
+            "Less commitment"
+           ],
+           "summary": "Secure short-term rental while we scout schools and neighborhoods. Flexible for the first 3-6 months.",
+           "title": "Rental near a school"
+          }
+         ],
+         "question": "What kind of home do you want in Berlin?",
+         "recommended": "flat-centre",
+         "why": "Central Berlin is compact and walkable with excellent metro connections, making it easier for you to explore while deciding where the children settle."
+        },
+        {
+         "component": "KeyFacts",
+         "id": "keyfacts_1",
+         "items": [
+          {
+           "label": "Move date",
+           "value": "March 2025"
+          },
+          {
+           "label": "From city",
+           "value": "Lisbon"
+          },
+          {
+           "label": "To city",
+           "value": "Berlin"
+          }
+         ]
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "## Where will we look for accommodation?\n\n> **Info**\n>\n> We need to choose your housing preference before planning the full move timeline and budget.\n\n**What kind of home do you want in Berlin?**\n\n- **Flat in the centre** (recommended): Live in Mitte, Friedrichshain or Kreuzberg. Walking distance to sights and nightlife.\n  - Pros: Central location; Good public transport links; Urban lifestyle\n  - Cons: Higher rent; Less space; Quieter neighbourhoods farther out\n- **House at the edge of the city**: Find a family home in districts like Neukölln or Lichtenberg. More space, garden, local schools.\n  - Pros: More space for children; Often more affordable; Quieter residential area\n  - Cons: Longer commute; Fewer attractions nearby; Need car or long walks to metro\n- **Rental near a school**: Secure short-term rental while we scout schools and neighborhoods. Flexible for the first 3-6 months.\n  - Pros: Flexibility during search; Easy to relocate; Less commitment\n  - Cons: May be more expensive per month; Temporary housing; Less sense of belonging\n\nRecommended: **Flat in the centre**. Central Berlin is compact and walkable with excellent metro connections, making it easier for you to explore while deciding where the children settle.\n\nChoose one option, or none of these. A short note may go with the answer.\n\n- **Move date:** March 2025\n- **From city:** Lisbon\n- **To city:** Berlin"
+   }
+  ],
+  "05df2354-9ec8-4d05-9b94-1c35170b47e4": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "KeyFacts",
+       "items": [
+        {
+         "label": "Housing type chosen",
+         "value": "Flat in centre"
+        },
+        {
+         "label": "Target districts",
+         "value": "Mitte, Friedrichshain, Kreuzberg"
+        },
+        {
+         "label": "Move date",
+         "value": "March 2025"
+        }
+       ]
+      },
+      {
+       "component": "Text",
+       "text": "**What changed:** Your flat choice means we'll focus on central Berlin districts with excellent metro links. The full move plan now reflects this preference."
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "due": "November 2024",
+         "status": "todo",
+         "title": "Secure housing in centre"
+        },
+        {
+         "status": "todo",
+         "title": "Rent viewing trips to Berlin"
+        },
+        {
+         "status": "todo",
+         "title": "Move logistics planning"
+        },
+        {
+         "status": "todo",
+         "title": "School selection and registration"
+        }
+       ]
+      },
+      {
+       "component": "Callout",
+       "text": "Central Berlin is compact and walkable. You'll need to choose a specific neighbourhood next.",
+       "tone": "info"
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-27T00:12:34.936612Z",
+    "fallback": false,
+    "id": "d404ce80-bcdc-45ae-894f-edb6306d94e0",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "keyfacts_1",
+          "text_1",
+          "milestones_1",
+          "callout_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "KeyFacts",
+         "id": "keyfacts_1",
+         "items": [
+          {
+           "label": "Housing type chosen",
+           "value": "Flat in centre"
+          },
+          {
+           "label": "Target districts",
+           "value": "Mitte, Friedrichshain, Kreuzberg"
+          },
+          {
+           "label": "Move date",
+           "value": "March 2025"
+          }
+         ]
+        },
+        {
+         "component": "Text",
+         "id": "text_1",
+         "text": "**What changed:** Your flat choice means we'll focus on central Berlin districts with excellent metro links. The full move plan now reflects this preference."
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "due": "November 2024",
+           "status": "todo",
+           "title": "Secure housing in centre"
+          },
+          {
+           "status": "todo",
+           "title": "Rent viewing trips to Berlin"
+          },
+          {
+           "status": "todo",
+           "title": "Move logistics planning"
+          },
+          {
+           "status": "todo",
+           "title": "School selection and registration"
+          }
+         ]
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "Central Berlin is compact and walkable. You'll need to choose a specific neighbourhood next.",
+         "tone": "info"
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "- **Housing type chosen:** Flat in centre\n- **Target districts:** Mitte, Friedrichshain, Kreuzberg\n- **Move date:** March 2025\n\n**What changed:** Your flat choice means we'll focus on central Berlin districts with excellent metro links. The full move plan now reflects this preference.\n\n1. **Secure housing in centre** (due November 2024, to do)\n2. **Rent viewing trips to Berlin** (to do)\n3. **Move logistics planning** (to do)\n4. **School selection and registration** (to do)\n\n> **Info**\n>\n> Central Berlin is compact and walkable. You'll need to choose a specific neighbourhood next."
+   }
+  ]
+ },
+ "wakes": {
+  "05df2354-9ec8-4d05-9b94-1c35170b47e4": {
+   "task": "You asked: What kind of home do you want in Berlin? The person chose: Flat in the centre [flat-centre] (your recommendation).",
+   "outcome": "done",
+   "answer": "Next, choose your preferred neighborhood in central Berlin (Mitte, Friedrichshain, or Kreuzberg), and I'll update the plan accordingly."
+  }
+ },
+ "first": "ab08d1f9-f96d-4d95-9d76-0b132e51c7d1",
+ "answer": {
+  "status": 200,
+  "body": {
+   "answer": {
+    "choice": "flat-centre"
+   },
+   "status": "answered",
+   "woken": true
+  },
+  "text": "{\"answer\":{\"choice\":\"flat-centre\"},\"status\":\"answered\",\"woken\":true}"
+ },
+ "next": "05df2354-9ec8-4d05-9b94-1c35170b47e4"
+}

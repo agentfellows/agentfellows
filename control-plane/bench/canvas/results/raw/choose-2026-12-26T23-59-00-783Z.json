@@ -1,0 +1,48 @@
+{
+ "id": "choose-2026-12-26T23-59-00-783Z",
+ "row": {
+  "at": "2026-12-26T23:59:00.783Z",
+  "scenario": "choose",
+  "label": "claude-code/qwen3.5:9b",
+  "checks": {
+   "canvas_reached_page": false,
+   "milestones": false,
+   "decision_recommended": false
+  },
+  "passed": false,
+  "seconds": 9,
+  "runs": [
+   "442079ef-b484-470d-9c1a-23be48defc05"
+  ],
+  "canvases": 0,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 4,
+   "output": 205,
+   "cache_read": 14118,
+   "requests": 1
+  },
+  "cost_usd": 0,
+  "note": ""
+ },
+ "scenario": "choose",
+ "label": "claude-code/qwen3.5:9b",
+ "app": "http://127.0.0.1:7484",
+ "events": {
+  "442079ef-b484-470d-9c1a-23be48defc05": [
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "442079ef-b484-470d-9c1a-23be48defc05",
+    "threadId": "visitor-48976e4964e6bf0adc3389038bab8205",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "442079ef-b484-470d-9c1a-23be48defc05": []
+ },
+ "wakes": {},
+ "first": "442079ef-b484-470d-9c1a-23be48defc05"
+}

@@ -1,0 +1,702 @@
+{
+ "id": "choose-2026-12-27T00-20-02-305Z",
+ "row": {
+  "at": "2026-12-27T00:20:02.305Z",
+  "scenario": "choose",
+  "label": "opencode/qwen3.5:9b",
+  "checks": {
+   "canvas_reached_page": true,
+   "milestones": false,
+   "decision_recommended": true,
+   "reopened_open": true,
+   "answer_kept": true,
+   "woken_now": true,
+   "woke": true,
+   "next_canvas": true,
+   "next_builds_on_choice": true,
+   "answer_event_once": true
+  },
+  "passed": false,
+  "seconds": 230,
+  "runs": [
+   "81b61126-6e7a-49e3-8e93-2519cbc2a5f0",
+   "b40d429b-dfc1-42a4-91aa-148b89cf0f61"
+  ],
+  "canvases": 2,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 6861,
+   "output": 7801,
+   "cache_read": 51844,
+   "requests": 6
+  },
+  "cost_usd": 0,
+  "note": ""
+ },
+ "scenario": "choose",
+ "label": "opencode/qwen3.5:9b",
+ "app": "http://127.0.0.1:7486",
+ "events": {
+  "81b61126-6e7a-49e3-8e93-2519cbc2a5f0": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "6e51daa3-4f1c-4a0f-835c-1ed226d97e16",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "section_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "We're moving from Lisbon to Berlin in March, with two children.",
+          "tone": "info"
+         },
+         {
+          "children": [
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "section_1",
+          "title": "What kind of home do you want?"
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "Higher rent",
+             "Less space"
+            ],
+            "id": "flat-centre",
+            "pros": [
+             "Walking to essentials",
+             "Good for kids"
+            ],
+            "summary": "Central apartment with shops, cafes and parks nearby.",
+            "title": "Flat in the centre"
+           },
+           {
+            "cons": [
+             "Further from amenities",
+             "Longer commute"
+            ],
+            "id": "house-edge",
+            "pros": [
+             "Garden for children",
+             "Cheaper per sqm"
+            ],
+            "summary": "More space, garden, quieter neighbourhood.",
+            "title": "House at the edge"
+           },
+           {
+            "cons": [
+             "May not be central",
+             "Limited housing stock"
+            ],
+            "id": "school-area",
+            "pros": [
+             "Great education options",
+             "Other families nearby"
+            ],
+            "summary": "Focus on schools that fit our needs first.",
+            "title": "Rental near a school"
+           }
+          ],
+          "question": "What kind of home to look for in Berlin?",
+          "recommended": "flat-centre",
+          "why": "Central flats suit city life, offer immediate access to amenities your children can explore on foot, and Berlin's centre has excellent parks and activities."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "> **Info**\n>\n> We're moving from Lisbon to Berlin in March, with two children.\n\n### What kind of home do you want?\n\n**What kind of home to look for in Berlin?**\n\n- **Flat in the centre** (recommended): Central apartment with shops, cafes and parks nearby.\n  - Pros: Walking to essentials; Good for kids\n  - Cons: Higher rent; Less space\n- **House at the edge**: More space, garden, quieter neighbourhood.\n  - Pros: Garden for children; Cheaper per sqm\n  - Cons: Further from amenities; Longer commute\n- **Rental near a school**: Focus on schools that fit our needs first.\n  - Pros: Great education options; Other families nearby\n  - Cons: May not be central; Limited housing stock\n\nRecommended: **Flat in the centre**. Central flats suit city life, offer immediate access to amenities your children can explore on foot, and Berlin's centre has excellent parks and activities.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "81b61126-6e7a-49e3-8e93-2519cbc2a5f0",
+    "threadId": "visitor-aba103087e5fe30703c292341e80c24e",
+    "type": "RUN_FINISHED"
+   }
+  ],
+  "b40d429b-dfc1-42a4-91aa-148b89cf0f61": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "40229478-0b51-406e-99e1-cc9162098920",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "text_1",
+           "keyfacts_1",
+           "milestones_1",
+           "text_2",
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Text",
+          "id": "text_1",
+          "text": "You've chosen **Flat in the centre**. I'll focus the search on central apartments (Mitte/Friedrichshain) within walking distance to parks and shops."
+         },
+         {
+          "component": "KeyFacts",
+          "id": "keyfacts_1",
+          "items": [
+           {
+            "label": "Home type",
+            "value": "Central flat"
+           },
+           {
+            "label": "Location preference",
+            "value": "Mitte / Friedrichshain"
+           }
+          ]
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "deliverables": [
+             "Viewed suitable flats"
+            ],
+            "due": "February 2027",
+            "status": "todo",
+            "title": "Find a central apartment"
+           },
+           {
+            "deliverables": [
+             "List of local primary schools"
+            ],
+            "due": "January 2027",
+            "status": "todo",
+            "title": "Check school districts nearby"
+           }
+          ]
+         },
+         {
+          "component": "Text",
+          "id": "text_2",
+          "text": "Before I narrow down specific listings, I need to know your monthly budget for rent."
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "May be smaller or shared"
+            ],
+            "id": "up-to-1500",
+            "pros": [
+             "Fits most budgets"
+            ],
+            "summary": "I will search central flats under this budget, including shared spaces in Mitte or Friedrichshain.",
+            "title": "Up to €1,500"
+           },
+           {
+            "cons": [
+             "Tighter market"
+            ],
+            "id": "up-to-2000",
+            "pros": [
+             "More space",
+             "Better building quality"
+            ],
+            "summary": "I will include nicer one-bedroom flats with balconies in good central neighbourhoods.",
+            "title": "Up to €2,000"
+           },
+           {
+            "cons": [
+             "Competitive bidding expected"
+            ],
+            "id": "up-to-2500",
+            "pros": [
+             "Best area",
+             "Luxury options"
+            ],
+            "summary": "I will also check premium locations near the river with better schools nearby.",
+            "title": "Up to €2,500+"
+           }
+          ],
+          "question": "What is your monthly rent budget?",
+          "recommended": "up-to-1500",
+          "why": "Berlin's central flats under €1,500 still offer great value with 40+ sqm apartments available. We can always negotiate or find a roommate."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "You've chosen **Flat in the centre**. I'll focus the search on central apartments (Mitte/Friedrichshain) within walking distance to parks and shops.\n\n- **Home type:** Central flat\n- **Location preference:** Mitte / Friedrichshain\n\n1. **Find a central apartment** (due February 2027, to do)\n   - Viewed suitable flats\n2. **Check school districts nearby** (due January 2027, to do)\n   - List of local primary schools\n\nBefore I narrow down specific listings, I need to know your monthly budget for rent.\n\n**What is your monthly rent budget?**\n\n- **Up to €1,500** (recommended): I will search central flats under this budget, including shared spaces in Mitte or Friedrichshain.\n  - Pros: Fits most budgets\n  - Cons: May be smaller or shared\n- **Up to €2,000**: I will include nicer one-bedroom flats with balconies in good central neighbourhoods.\n  - Pros: More space; Better building quality\n  - Cons: Tighter market\n- **Up to €2,500+**: I will also check premium locations near the river with better schools nearby.\n  - Pros: Best area; Luxury options\n  - Cons: Competitive bidding expected\n\nRecommended: **Up to €1,500**. Berlin's central flats under €1,500 still offer great value with 40+ sqm apartments available. We can always negotiate or find a roommate.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "b40d429b-dfc1-42a4-91aa-148b89cf0f61",
+    "threadId": "visitor-aba103087e5fe30703c292341e80c24e",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "81b61126-6e7a-49e3-8e93-2519cbc2a5f0": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "We're moving from Lisbon to Berlin in March, with two children.",
+       "tone": "info"
+      },
+      {
+       "children": [
+        {
+         "component": "Decision",
+         "options": [
+          {
+           "cons": [
+            "Higher rent",
+            "Less space"
+           ],
+           "id": "flat-centre",
+           "pros": [
+            "Walking to essentials",
+            "Good for kids"
+           ],
+           "summary": "Central apartment with shops, cafes and parks nearby.",
+           "title": "Flat in the centre"
+          },
+          {
+           "cons": [
+            "Further from amenities",
+            "Longer commute"
+           ],
+           "id": "house-edge",
+           "pros": [
+            "Garden for children",
+            "Cheaper per sqm"
+           ],
+           "summary": "More space, garden, quieter neighbourhood.",
+           "title": "House at the edge"
+          },
+          {
+           "cons": [
+            "May not be central",
+            "Limited housing stock"
+           ],
+           "id": "school-area",
+           "pros": [
+            "Great education options",
+            "Other families nearby"
+           ],
+           "summary": "Focus on schools that fit our needs first.",
+           "title": "Rental near a school"
+          }
+         ],
+         "question": "What kind of home to look for in Berlin?",
+         "recommended": "flat-centre",
+         "why": "Central flats suit city life, offer immediate access to amenities your children can explore on foot, and Berlin's centre has excellent parks and activities."
+        }
+       ],
+       "component": "Section",
+       "title": "What kind of home do you want?"
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-27T00:18:10.673699Z",
+    "fallback": false,
+    "id": "6e51daa3-4f1c-4a0f-835c-1ed226d97e16",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "section_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "We're moving from Lisbon to Berlin in March, with two children.",
+         "tone": "info"
+        },
+        {
+         "children": [
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "section_1",
+         "title": "What kind of home do you want?"
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "Higher rent",
+            "Less space"
+           ],
+           "id": "flat-centre",
+           "pros": [
+            "Walking to essentials",
+            "Good for kids"
+           ],
+           "summary": "Central apartment with shops, cafes and parks nearby.",
+           "title": "Flat in the centre"
+          },
+          {
+           "cons": [
+            "Further from amenities",
+            "Longer commute"
+           ],
+           "id": "house-edge",
+           "pros": [
+            "Garden for children",
+            "Cheaper per sqm"
+           ],
+           "summary": "More space, garden, quieter neighbourhood.",
+           "title": "House at the edge"
+          },
+          {
+           "cons": [
+            "May not be central",
+            "Limited housing stock"
+           ],
+           "id": "school-area",
+           "pros": [
+            "Great education options",
+            "Other families nearby"
+           ],
+           "summary": "Focus on schools that fit our needs first.",
+           "title": "Rental near a school"
+          }
+         ],
+         "question": "What kind of home to look for in Berlin?",
+         "recommended": "flat-centre",
+         "why": "Central flats suit city life, offer immediate access to amenities your children can explore on foot, and Berlin's centre has excellent parks and activities."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "> **Info**\n>\n> We're moving from Lisbon to Berlin in March, with two children.\n\n### What kind of home do you want?\n\n**What kind of home to look for in Berlin?**\n\n- **Flat in the centre** (recommended): Central apartment with shops, cafes and parks nearby.\n  - Pros: Walking to essentials; Good for kids\n  - Cons: Higher rent; Less space\n- **House at the edge**: More space, garden, quieter neighbourhood.\n  - Pros: Garden for children; Cheaper per sqm\n  - Cons: Further from amenities; Longer commute\n- **Rental near a school**: Focus on schools that fit our needs first.\n  - Pros: Great education options; Other families nearby\n  - Cons: May not be central; Limited housing stock\n\nRecommended: **Flat in the centre**. Central flats suit city life, offer immediate access to amenities your children can explore on foot, and Berlin's centre has excellent parks and activities.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ],
+  "b40d429b-dfc1-42a4-91aa-148b89cf0f61": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Text",
+       "text": "You've chosen **Flat in the centre**. I'll focus the search on central apartments (Mitte/Friedrichshain) within walking distance to parks and shops."
+      },
+      {
+       "component": "KeyFacts",
+       "items": [
+        {
+         "label": "Home type",
+         "value": "Central flat"
+        },
+        {
+         "label": "Location preference",
+         "value": "Mitte / Friedrichshain"
+        }
+       ]
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "deliverables": [
+          "Viewed suitable flats"
+         ],
+         "due": "February 2027",
+         "status": "todo",
+         "title": "Find a central apartment"
+        },
+        {
+         "deliverables": [
+          "List of local primary schools"
+         ],
+         "due": "January 2027",
+         "status": "todo",
+         "title": "Check school districts nearby"
+        }
+       ]
+      },
+      {
+       "component": "Text",
+       "text": "Before I narrow down specific listings, I need to know your monthly budget for rent."
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "cons": [
+          "May be smaller or shared"
+         ],
+         "id": "up-to-1500",
+         "pros": [
+          "Fits most budgets"
+         ],
+         "summary": "I will search central flats under this budget, including shared spaces in Mitte or Friedrichshain.",
+         "title": "Up to €1,500"
+        },
+        {
+         "cons": [
+          "Tighter market"
+         ],
+         "id": "up-to-2000",
+         "pros": [
+          "More space",
+          "Better building quality"
+         ],
+         "summary": "I will include nicer one-bedroom flats with balconies in good central neighbourhoods.",
+         "title": "Up to €2,000"
+        },
+        {
+         "cons": [
+          "Competitive bidding expected"
+         ],
+         "id": "up-to-2500",
+         "pros": [
+          "Best area",
+          "Luxury options"
+         ],
+         "summary": "I will also check premium locations near the river with better schools nearby.",
+         "title": "Up to €2,500+"
+        }
+       ],
+       "question": "What is your monthly rent budget?",
+       "recommended": "up-to-1500",
+       "why": "Berlin's central flats under €1,500 still offer great value with 40+ sqm apartments available. We can always negotiate or find a roommate."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-27T00:19:59.118609Z",
+    "fallback": false,
+    "id": "40229478-0b51-406e-99e1-cc9162098920",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "text_1",
+          "keyfacts_1",
+          "milestones_1",
+          "text_2",
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Text",
+         "id": "text_1",
+         "text": "You've chosen **Flat in the centre**. I'll focus the search on central apartments (Mitte/Friedrichshain) within walking distance to parks and shops."
+        },
+        {
+         "component": "KeyFacts",
+         "id": "keyfacts_1",
+         "items": [
+          {
+           "label": "Home type",
+           "value": "Central flat"
+          },
+          {
+           "label": "Location preference",
+           "value": "Mitte / Friedrichshain"
+          }
+         ]
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "deliverables": [
+            "Viewed suitable flats"
+           ],
+           "due": "February 2027",
+           "status": "todo",
+           "title": "Find a central apartment"
+          },
+          {
+           "deliverables": [
+            "List of local primary schools"
+           ],
+           "due": "January 2027",
+           "status": "todo",
+           "title": "Check school districts nearby"
+          }
+         ]
+        },
+        {
+         "component": "Text",
+         "id": "text_2",
+         "text": "Before I narrow down specific listings, I need to know your monthly budget for rent."
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "May be smaller or shared"
+           ],
+           "id": "up-to-1500",
+           "pros": [
+            "Fits most budgets"
+           ],
+           "summary": "I will search central flats under this budget, including shared spaces in Mitte or Friedrichshain.",
+           "title": "Up to €1,500"
+          },
+          {
+           "cons": [
+            "Tighter market"
+           ],
+           "id": "up-to-2000",
+           "pros": [
+            "More space",
+            "Better building quality"
+           ],
+           "summary": "I will include nicer one-bedroom flats with balconies in good central neighbourhoods.",
+           "title": "Up to €2,000"
+          },
+          {
+           "cons": [
+            "Competitive bidding expected"
+           ],
+           "id": "up-to-2500",
+           "pros": [
+            "Best area",
+            "Luxury options"
+           ],
+           "summary": "I will also check premium locations near the river with better schools nearby.",
+           "title": "Up to €2,500+"
+          }
+         ],
+         "question": "What is your monthly rent budget?",
+         "recommended": "up-to-1500",
+         "why": "Berlin's central flats under €1,500 still offer great value with 40+ sqm apartments available. We can always negotiate or find a roommate."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "You've chosen **Flat in the centre**. I'll focus the search on central apartments (Mitte/Friedrichshain) within walking distance to parks and shops.\n\n- **Home type:** Central flat\n- **Location preference:** Mitte / Friedrichshain\n\n1. **Find a central apartment** (due February 2027, to do)\n   - Viewed suitable flats\n2. **Check school districts nearby** (due January 2027, to do)\n   - List of local primary schools\n\nBefore I narrow down specific listings, I need to know your monthly budget for rent.\n\n**What is your monthly rent budget?**\n\n- **Up to €1,500** (recommended): I will search central flats under this budget, including shared spaces in Mitte or Friedrichshain.\n  - Pros: Fits most budgets\n  - Cons: May be smaller or shared\n- **Up to €2,000**: I will include nicer one-bedroom flats with balconies in good central neighbourhoods.\n  - Pros: More space; Better building quality\n  - Cons: Tighter market\n- **Up to €2,500+**: I will also check premium locations near the river with better schools nearby.\n  - Pros: Best area; Luxury options\n  - Cons: Competitive bidding expected\n\nRecommended: **Up to €1,500**. Berlin's central flats under €1,500 still offer great value with 40+ sqm apartments available. We can always negotiate or find a roommate.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ]
+ },
+ "wakes": {
+  "b40d429b-dfc1-42a4-91aa-148b89cf0f61": {
+   "task": "You asked: What kind of home to look for in Berlin? The person chose: Flat in the centre [flat-centre] (your recommendation).",
+   "outcome": "done",
+   "answer": ""
+  }
+ },
+ "first": "81b61126-6e7a-49e3-8e93-2519cbc2a5f0",
+ "answer": {
+  "status": 200,
+  "body": {
+   "answer": {
+    "choice": "flat-centre"
+   },
+   "status": "answered",
+   "woken": true
+  },
+  "text": "{\"answer\":{\"choice\":\"flat-centre\"},\"status\":\"answered\",\"woken\":true}"
+ },
+ "next": "b40d429b-dfc1-42a4-91aa-148b89cf0f61"
+}

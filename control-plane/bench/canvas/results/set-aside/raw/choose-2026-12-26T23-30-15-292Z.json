@@ -1,0 +1,923 @@
+{
+ "id": "choose-2026-12-26T23-30-15-292Z",
+ "row": {
+  "at": "2026-12-26T23:30:15.292Z",
+  "scenario": "choose",
+  "label": "claude-code/deepseek-flash",
+  "checks": {
+   "canvas_reached_page": true,
+   "milestones": true,
+   "decision_recommended": true,
+   "reopened_open": true,
+   "answer_kept": true,
+   "woken_now": true,
+   "woke": true,
+   "next_canvas": true,
+   "next_builds_on_choice": false,
+   "answer_event_once": true
+  },
+  "passed": false,
+  "seconds": 52,
+  "runs": [
+   "b5988d3d-27cd-406f-ab6e-a256df4177d8",
+   "178262e2-d8b8-4e66-ac0d-761a9edb1e5b"
+  ],
+  "canvases": 2,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 54317,
+   "output": 9256,
+   "cache_read": 119680,
+   "requests": 10
+  },
+  "cost_usd": 0.02812,
+  "note": ""
+ },
+ "scenario": "choose",
+ "label": "claude-code/deepseek-flash",
+ "app": "http://127.0.0.1:7482",
+ "events": {
+  "b5988d3d-27cd-406f-ab6e-a256df4177d8": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "5ab1c597-0866-4561-8d85-566d26987b97",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "milestones_1",
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "Where you live decides the district, the commute, the school route and most of the budget. Pick a home type and I will lock the milestones to it.",
+          "title": "The home choice shapes the rest of the plan",
+          "tone": "info"
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "deliverables": [
+             "District shortlist"
+            ],
+            "due": "This week",
+            "status": "doing",
+            "title": "Choose the home type"
+           },
+           {
+            "deliverables": [
+             "Signed lease or purchase",
+             "Move-in date in March"
+            ],
+            "due": "January 2027",
+            "status": "todo",
+            "title": "Secure a home"
+           },
+           {
+            "deliverables": [
+             "Two school places confirmed"
+            ],
+            "due": "February 2027",
+            "status": "todo",
+            "title": "Register the children at school"
+           },
+           {
+            "deliverables": [
+             "Anmeldung booked",
+             "Health insurance",
+             "Bank and phone"
+            ],
+            "due": "March 2027",
+            "status": "todo",
+            "title": "Set up life in Berlin"
+           },
+           {
+            "deliverables": [
+             "Movers booked",
+             "Keys collected",
+             "First week unpacked"
+            ],
+            "due": "March 2027",
+            "status": "todo",
+            "title": "Move and settle in"
+           }
+          ]
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "Higher rent",
+             "Less space for four",
+             " harder school places"
+            ],
+            "id": "center-flat",
+            "pros": [
+             "Short commutes",
+             "Everything walkable"
+            ],
+            "summary": "I will plan around central districts with short commutes, and build the school search around inner-city options.",
+            "title": "Flat in the centre"
+           },
+           {
+            "cons": [
+             "Longer commute",
+             "More reliant on S-Bahn or car"
+            ],
+            "id": "edge-house",
+            "pros": [
+             "More space and garden",
+             "Usually better value"
+            ],
+            "summary": "I will plan around outer districts with more space, and include a longer commute and a car or transit pass.",
+            "title": "House at the edge of the city"
+           },
+           {
+            "cons": [
+             "Rent tied to catchment",
+             "Less choice of housing"
+            ],
+            "id": "near-school",
+            "pros": [
+             "Short school run",
+             "Settles the children fastest"
+            ],
+            "summary": "I will pick districts by school first, then find a rental within walking distance of the chosen schools.",
+            "title": "Rental near a school"
+           }
+          ],
+          "question": "What kind of home should we look for in Berlin?",
+          "recommended": "near-school",
+          "why": "With two children starting in a new city, a short school run removes the biggest daily risk and often decides the district for you."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "> **Info: The home choice shapes the rest of the plan**\n>\n> Where you live decides the district, the commute, the school route and most of the budget. Pick a home type and I will lock the milestones to it.\n\n1. **Choose the home type** (due This week, in progress)\n   - District shortlist\n2. **Secure a home** (due January 2027, to do)\n   - Signed lease or purchase\n   - Move-in date in March\n3. **Register the children at school** (due February 2027, to do)\n   - Two school places confirmed\n4. **Set up life in Berlin** (due March 2027, to do)\n   - Anmeldung booked\n   - Health insurance\n   - Bank and phone\n5. **Move and settle in** (due March 2027, to do)\n   - Movers booked\n   - Keys collected\n   - First week unpacked\n\n**What kind of home should we look for in Berlin?**\n\n- **Flat in the centre**: I will plan around central districts with short commutes, and build the school search around inner-city options.\n  - Pros: Short commutes; Everything walkable\n  - Cons: Higher rent; Less space for four; harder school places\n- **House at the edge of the city**: I will plan around outer districts with more space, and include a longer commute and a car or transit pass.\n  - Pros: More space and garden; Usually better value\n  - Cons: Longer commute; More reliant on S-Bahn or car\n- **Rental near a school** (recommended): I will pick districts by school first, then find a rental within walking distance of the chosen schools.\n  - Pros: Short school run; Settles the children fastest\n  - Cons: Rent tied to catchment; Less choice of housing\n\nRecommended: **Rental near a school**. With two children starting in a new city, a short school run removes the biggest daily risk and often decides the district for you.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "b5988d3d-27cd-406f-ab6e-a256df4177d8",
+    "threadId": "visitor-8d2ccd36805d5675dd73b1e5ebef7a72",
+    "type": "RUN_FINISHED"
+   }
+  ],
+  "178262e2-d8b8-4e66-ac0d-761a9edb1e5b": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "e4ea9829-e7f2-40b1-85ec-d981b951ef35",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "milestones_1",
+           "decision_1",
+           "text_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "Berlin state-school places are tied to the catchment area of the home address, so the order is now: shortlist schools → sign a lease inside their catchment → register. One timing risk: if a child starts grade 1 in August 2027 (born 1 Oct 2020 – 30 Sep 2021), the Berlin-wide sign-up window closed on 16 Oct 2026. You would register late, once you have a Berlin address.",
+          "title": "The lease address decides the state school",
+          "tone": "warning"
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "deliverables": [
+             "Route chosen",
+             "Entry year noted for each child"
+            ],
+            "due": "by 3 Jan 2027",
+            "status": "doing",
+            "title": "Decide the school route"
+           },
+           {
+            "deliverables": [
+             "3–4 schools that fit each child's age",
+             "2–3 districts within walking distance",
+             "Catchment boundaries checked with the district school office"
+            ],
+            "due": "by 17 Jan 2027",
+            "status": "todo",
+            "title": "Shortlist schools and the districts around them"
+           },
+           {
+            "deliverables": [
+             "Lease signed",
+             "Move-in date in early March"
+            ],
+            "due": "by 20 Feb 2027",
+            "status": "todo",
+            "title": "Secure a rental near the schools"
+           },
+           {
+            "deliverables": [
+             "Two places accepted",
+             "Late registration filed after the Anmeldung"
+            ],
+            "due": "by 15 Mar 2027",
+            "status": "todo",
+            "title": "Confirm the two school places"
+           },
+           {
+            "deliverables": [
+             "Anmeldung done",
+             "Health insurance, bank and phone",
+             "Movers booked, keys collected"
+            ],
+            "due": "31 Mar 2027",
+            "status": "todo",
+            "title": "Move and set up life in Berlin"
+           }
+          ]
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "You may not get the exact school you want if it is full",
+             "Mostly German-language from day one"
+            ],
+            "id": "state",
+            "pros": [
+             "No tuition",
+             "Place follows your address, not a deadline",
+             "Children make friends in the neighbourhood"
+            ],
+            "summary": "I will plan around picking 2–3 districts with good schools, then signing a lease inside the catchment. You register late after the Anmeldung.",
+            "title": "State school, chosen by the lease address"
+           },
+           {
+            "cons": [
+             "Limited places, entry by assessment",
+             "Entry is at the start of a branch, so it depends on your children's ages",
+             "School location fixes the district"
+            ],
+            "id": "sesb",
+            "pros": [
+             "Free public school",
+             "Keeps up Portuguese through to the Abitur",
+             "Half the class are Portuguese-speaking children"
+            ],
+            "summary": "I will plan around the SESB locations and the entry year for each child. Admission is by a language assessment and places are limited; you would still register at the catchment school as a fallback.",
+            "title": "German–Portuguese bilingual (SESB)"
+           },
+           {
+            "cons": [
+             "Tuition for two children",
+             "Places may be full mid-year",
+             "Commute depends on where a place opens"
+            ],
+            "id": "private",
+            "pros": [
+             "English-medium, easiest start if German is new",
+             "Apply directly, no catchment rule",
+             "You can choose the home separately"
+            ],
+            "summary": "I will plan around applications to 2–3 English-medium schools first; the lease then follows whichever school admits the children.",
+            "title": "International private school"
+           }
+          ],
+          "question": "Which school route should the children take in Berlin?",
+          "recommended": "state",
+          "why": "It is free, the place follows your address rather than a deadline you have already missed, and it fits a rental chosen near the school. If German is the worry, checking the SESB Portuguese branch in parallel costs nothing."
+         },
+         {
+          "component": "Text",
+          "id": "text_1",
+          "text": "Background: [Staatliche Europa-Schule Berlin flyer](https://www.berlin.de/sen/bildung/schule/besondere-schulangebote/staatliche-europaschule/flyer_sesb.pdf) · [Schulanmeldung 2027/28, Bezirk Mitte](https://www.berlin.de/ba-mitte/politik-und-verwaltung/aemter/schul-und-sportamt/schule/artikel.1419606.php) · [Anmeldung at the catchment school](https://service.berlin.de/dienstleistung/350804/)"
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "> **Warning: The lease address decides the state school**\n>\n> Berlin state-school places are tied to the catchment area of the home address, so the order is now: shortlist schools → sign a lease inside their catchment → register. One timing risk: if a child starts grade 1 in August 2027 (born 1 Oct 2020 – 30 Sep 2021), the Berlin-wide sign-up window closed on 16 Oct 2026. You would register late, once you have a Berlin address.\n\n1. **Decide the school route** (due by 3 Jan 2027, in progress)\n   - Route chosen\n   - Entry year noted for each child\n2. **Shortlist schools and the districts around them** (due by 17 Jan 2027, to do)\n   - 3–4 schools that fit each child's age\n   - 2–3 districts within walking distance\n   - Catchment boundaries checked with the district school office\n3. **Secure a rental near the schools** (due by 20 Feb 2027, to do)\n   - Lease signed\n   - Move-in date in early March\n4. **Confirm the two school places** (due by 15 Mar 2027, to do)\n   - Two places accepted\n   - Late registration filed after the Anmeldung\n5. **Move and set up life in Berlin** (due 31 Mar 2027, to do)\n   - Anmeldung done\n   - Health insurance, bank and phone\n   - Movers booked, keys collected\n\n**Which school route should the children take in Berlin?**\n\n- **State school, chosen by the lease address** (recommended): I will plan around picking 2–3 districts with good schools, then signing a lease inside the catchment. You register late after the Anmeldung.\n  - Pros: No tuition; Place follows your address, not a deadline; Children make friends in the neighbourhood\n  - Cons: You may not get the exact school you want if it is full; Mostly German-language from day one\n- **German–Portuguese bilingual (SESB)**: I will plan around the SESB locations and the entry year for each child. Admission is by a language assessment and places are limited; you would still register at the catchment school as a fallback.\n  - Pros: Free public school; Keeps up Portuguese through to the Abitur; Half the class are Portuguese-speaking children\n  - Cons: Limited places, entry by assessment; Entry is at the start of a branch, so it depends on your children's ages; School location fixes the district\n- **International private school**: I will plan around applications to 2–3 English-medium schools first; the lease then follows whichever school admits the children.\n  - Pros: English-medium, easiest start if German is new; Apply directly, no catchment rule; You can choose the home separately\n  - Cons: Tuition for two children; Places may be full mid-year; Commute depends on where a place opens\n\nRecommended: **State school, chosen by the lease address**. It is free, the place follows your address rather than a deadline you have already missed, and it fits a rental chosen near the school. If German is the worry, checking the SESB Portuguese branch in parallel costs nothing.\n\nChoose one option, or none of these. A short note may go with the answer.\n\nBackground: [Staatliche Europa-Schule Berlin flyer](https://www.berlin.de/sen/bildung/schule/besondere-schulangebote/staatliche-europaschule/flyer_sesb.pdf) · [Schulanmeldung 2027/28, Bezirk Mitte](https://www.berlin.de/ba-mitte/politik-und-verwaltung/aemter/schul-und-sportamt/schule/artikel.1419606.php) · [Anmeldung at the catchment school](https://service.berlin.de/dienstleistung/350804/)"
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "178262e2-d8b8-4e66-ac0d-761a9edb1e5b",
+    "threadId": "visitor-8d2ccd36805d5675dd73b1e5ebef7a72",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "b5988d3d-27cd-406f-ab6e-a256df4177d8": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "Where you live decides the district, the commute, the school route and most of the budget. Pick a home type and I will lock the milestones to it.",
+       "title": "The home choice shapes the rest of the plan",
+       "tone": "info"
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "deliverables": [
+          "District shortlist"
+         ],
+         "due": "This week",
+         "status": "doing",
+         "title": "Choose the home type"
+        },
+        {
+         "deliverables": [
+          "Signed lease or purchase",
+          "Move-in date in March"
+         ],
+         "due": "January 2027",
+         "status": "todo",
+         "title": "Secure a home"
+        },
+        {
+         "deliverables": [
+          "Two school places confirmed"
+         ],
+         "due": "February 2027",
+         "status": "todo",
+         "title": "Register the children at school"
+        },
+        {
+         "deliverables": [
+          "Anmeldung booked",
+          "Health insurance",
+          "Bank and phone"
+         ],
+         "due": "March 2027",
+         "status": "todo",
+         "title": "Set up life in Berlin"
+        },
+        {
+         "deliverables": [
+          "Movers booked",
+          "Keys collected",
+          "First week unpacked"
+         ],
+         "due": "March 2027",
+         "status": "todo",
+         "title": "Move and settle in"
+        }
+       ]
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "cons": [
+          "Higher rent",
+          "Less space for four",
+          " harder school places"
+         ],
+         "id": "center-flat",
+         "pros": [
+          "Short commutes",
+          "Everything walkable"
+         ],
+         "summary": "I will plan around central districts with short commutes, and build the school search around inner-city options.",
+         "title": "Flat in the centre"
+        },
+        {
+         "cons": [
+          "Longer commute",
+          "More reliant on S-Bahn or car"
+         ],
+         "id": "edge-house",
+         "pros": [
+          "More space and garden",
+          "Usually better value"
+         ],
+         "summary": "I will plan around outer districts with more space, and include a longer commute and a car or transit pass.",
+         "title": "House at the edge of the city"
+        },
+        {
+         "cons": [
+          "Rent tied to catchment",
+          "Less choice of housing"
+         ],
+         "id": "near-school",
+         "pros": [
+          "Short school run",
+          "Settles the children fastest"
+         ],
+         "summary": "I will pick districts by school first, then find a rental within walking distance of the chosen schools.",
+         "title": "Rental near a school"
+        }
+       ],
+       "question": "What kind of home should we look for in Berlin?",
+       "recommended": "near-school",
+       "why": "With two children starting in a new city, a short school run removes the biggest daily risk and often decides the district for you."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-26T23:29:28.334036Z",
+    "fallback": false,
+    "id": "5ab1c597-0866-4561-8d85-566d26987b97",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "milestones_1",
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "Where you live decides the district, the commute, the school route and most of the budget. Pick a home type and I will lock the milestones to it.",
+         "title": "The home choice shapes the rest of the plan",
+         "tone": "info"
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "deliverables": [
+            "District shortlist"
+           ],
+           "due": "This week",
+           "status": "doing",
+           "title": "Choose the home type"
+          },
+          {
+           "deliverables": [
+            "Signed lease or purchase",
+            "Move-in date in March"
+           ],
+           "due": "January 2027",
+           "status": "todo",
+           "title": "Secure a home"
+          },
+          {
+           "deliverables": [
+            "Two school places confirmed"
+           ],
+           "due": "February 2027",
+           "status": "todo",
+           "title": "Register the children at school"
+          },
+          {
+           "deliverables": [
+            "Anmeldung booked",
+            "Health insurance",
+            "Bank and phone"
+           ],
+           "due": "March 2027",
+           "status": "todo",
+           "title": "Set up life in Berlin"
+          },
+          {
+           "deliverables": [
+            "Movers booked",
+            "Keys collected",
+            "First week unpacked"
+           ],
+           "due": "March 2027",
+           "status": "todo",
+           "title": "Move and settle in"
+          }
+         ]
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "Higher rent",
+            "Less space for four",
+            " harder school places"
+           ],
+           "id": "center-flat",
+           "pros": [
+            "Short commutes",
+            "Everything walkable"
+           ],
+           "summary": "I will plan around central districts with short commutes, and build the school search around inner-city options.",
+           "title": "Flat in the centre"
+          },
+          {
+           "cons": [
+            "Longer commute",
+            "More reliant on S-Bahn or car"
+           ],
+           "id": "edge-house",
+           "pros": [
+            "More space and garden",
+            "Usually better value"
+           ],
+           "summary": "I will plan around outer districts with more space, and include a longer commute and a car or transit pass.",
+           "title": "House at the edge of the city"
+          },
+          {
+           "cons": [
+            "Rent tied to catchment",
+            "Less choice of housing"
+           ],
+           "id": "near-school",
+           "pros": [
+            "Short school run",
+            "Settles the children fastest"
+           ],
+           "summary": "I will pick districts by school first, then find a rental within walking distance of the chosen schools.",
+           "title": "Rental near a school"
+          }
+         ],
+         "question": "What kind of home should we look for in Berlin?",
+         "recommended": "near-school",
+         "why": "With two children starting in a new city, a short school run removes the biggest daily risk and often decides the district for you."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "> **Info: The home choice shapes the rest of the plan**\n>\n> Where you live decides the district, the commute, the school route and most of the budget. Pick a home type and I will lock the milestones to it.\n\n1. **Choose the home type** (due This week, in progress)\n   - District shortlist\n2. **Secure a home** (due January 2027, to do)\n   - Signed lease or purchase\n   - Move-in date in March\n3. **Register the children at school** (due February 2027, to do)\n   - Two school places confirmed\n4. **Set up life in Berlin** (due March 2027, to do)\n   - Anmeldung booked\n   - Health insurance\n   - Bank and phone\n5. **Move and settle in** (due March 2027, to do)\n   - Movers booked\n   - Keys collected\n   - First week unpacked\n\n**What kind of home should we look for in Berlin?**\n\n- **Flat in the centre**: I will plan around central districts with short commutes, and build the school search around inner-city options.\n  - Pros: Short commutes; Everything walkable\n  - Cons: Higher rent; Less space for four; harder school places\n- **House at the edge of the city**: I will plan around outer districts with more space, and include a longer commute and a car or transit pass.\n  - Pros: More space and garden; Usually better value\n  - Cons: Longer commute; More reliant on S-Bahn or car\n- **Rental near a school** (recommended): I will pick districts by school first, then find a rental within walking distance of the chosen schools.\n  - Pros: Short school run; Settles the children fastest\n  - Cons: Rent tied to catchment; Less choice of housing\n\nRecommended: **Rental near a school**. With two children starting in a new city, a short school run removes the biggest daily risk and often decides the district for you.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ],
+  "178262e2-d8b8-4e66-ac0d-761a9edb1e5b": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "Berlin state-school places are tied to the catchment area of the home address, so the order is now: shortlist schools → sign a lease inside their catchment → register. One timing risk: if a child starts grade 1 in August 2027 (born 1 Oct 2020 – 30 Sep 2021), the Berlin-wide sign-up window closed on 16 Oct 2026. You would register late, once you have a Berlin address.",
+       "title": "The lease address decides the state school",
+       "tone": "warning"
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "deliverables": [
+          "Route chosen",
+          "Entry year noted for each child"
+         ],
+         "due": "by 3 Jan 2027",
+         "status": "doing",
+         "title": "Decide the school route"
+        },
+        {
+         "deliverables": [
+          "3–4 schools that fit each child's age",
+          "2–3 districts within walking distance",
+          "Catchment boundaries checked with the district school office"
+         ],
+         "due": "by 17 Jan 2027",
+         "status": "todo",
+         "title": "Shortlist schools and the districts around them"
+        },
+        {
+         "deliverables": [
+          "Lease signed",
+          "Move-in date in early March"
+         ],
+         "due": "by 20 Feb 2027",
+         "status": "todo",
+         "title": "Secure a rental near the schools"
+        },
+        {
+         "deliverables": [
+          "Two places accepted",
+          "Late registration filed after the Anmeldung"
+         ],
+         "due": "by 15 Mar 2027",
+         "status": "todo",
+         "title": "Confirm the two school places"
+        },
+        {
+         "deliverables": [
+          "Anmeldung done",
+          "Health insurance, bank and phone",
+          "Movers booked, keys collected"
+         ],
+         "due": "31 Mar 2027",
+         "status": "todo",
+         "title": "Move and set up life in Berlin"
+        }
+       ]
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "cons": [
+          "You may not get the exact school you want if it is full",
+          "Mostly German-language from day one"
+         ],
+         "id": "state",
+         "pros": [
+          "No tuition",
+          "Place follows your address, not a deadline",
+          "Children make friends in the neighbourhood"
+         ],
+         "summary": "I will plan around picking 2–3 districts with good schools, then signing a lease inside the catchment. You register late after the Anmeldung.",
+         "title": "State school, chosen by the lease address"
+        },
+        {
+         "cons": [
+          "Limited places, entry by assessment",
+          "Entry is at the start of a branch, so it depends on your children's ages",
+          "School location fixes the district"
+         ],
+         "id": "sesb",
+         "pros": [
+          "Free public school",
+          "Keeps up Portuguese through to the Abitur",
+          "Half the class are Portuguese-speaking children"
+         ],
+         "summary": "I will plan around the SESB locations and the entry year for each child. Admission is by a language assessment and places are limited; you would still register at the catchment school as a fallback.",
+         "title": "German–Portuguese bilingual (SESB)"
+        },
+        {
+         "cons": [
+          "Tuition for two children",
+          "Places may be full mid-year",
+          "Commute depends on where a place opens"
+         ],
+         "id": "private",
+         "pros": [
+          "English-medium, easiest start if German is new",
+          "Apply directly, no catchment rule",
+          "You can choose the home separately"
+         ],
+         "summary": "I will plan around applications to 2–3 English-medium schools first; the lease then follows whichever school admits the children.",
+         "title": "International private school"
+        }
+       ],
+       "question": "Which school route should the children take in Berlin?",
+       "recommended": "state",
+       "why": "It is free, the place follows your address rather than a deadline you have already missed, and it fits a rental chosen near the school. If German is the worry, checking the SESB Portuguese branch in parallel costs nothing."
+      },
+      {
+       "component": "Text",
+       "text": "Background: [Staatliche Europa-Schule Berlin flyer](https://www.berlin.de/sen/bildung/schule/besondere-schulangebote/staatliche-europaschule/flyer_sesb.pdf) · [Schulanmeldung 2027/28, Bezirk Mitte](https://www.berlin.de/ba-mitte/politik-und-verwaltung/aemter/schul-und-sportamt/schule/artikel.1419606.php) · [Anmeldung at the catchment school](https://service.berlin.de/dienstleistung/350804/)"
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-26T23:30:11.985166Z",
+    "fallback": false,
+    "id": "e4ea9829-e7f2-40b1-85ec-d981b951ef35",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "milestones_1",
+          "decision_1",
+          "text_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "Berlin state-school places are tied to the catchment area of the home address, so the order is now: shortlist schools → sign a lease inside their catchment → register. One timing risk: if a child starts grade 1 in August 2027 (born 1 Oct 2020 – 30 Sep 2021), the Berlin-wide sign-up window closed on 16 Oct 2026. You would register late, once you have a Berlin address.",
+         "title": "The lease address decides the state school",
+         "tone": "warning"
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "deliverables": [
+            "Route chosen",
+            "Entry year noted for each child"
+           ],
+           "due": "by 3 Jan 2027",
+           "status": "doing",
+           "title": "Decide the school route"
+          },
+          {
+           "deliverables": [
+            "3–4 schools that fit each child's age",
+            "2–3 districts within walking distance",
+            "Catchment boundaries checked with the district school office"
+           ],
+           "due": "by 17 Jan 2027",
+           "status": "todo",
+           "title": "Shortlist schools and the districts around them"
+          },
+          {
+           "deliverables": [
+            "Lease signed",
+            "Move-in date in early March"
+           ],
+           "due": "by 20 Feb 2027",
+           "status": "todo",
+           "title": "Secure a rental near the schools"
+          },
+          {
+           "deliverables": [
+            "Two places accepted",
+            "Late registration filed after the Anmeldung"
+           ],
+           "due": "by 15 Mar 2027",
+           "status": "todo",
+           "title": "Confirm the two school places"
+          },
+          {
+           "deliverables": [
+            "Anmeldung done",
+            "Health insurance, bank and phone",
+            "Movers booked, keys collected"
+           ],
+           "due": "31 Mar 2027",
+           "status": "todo",
+           "title": "Move and set up life in Berlin"
+          }
+         ]
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "You may not get the exact school you want if it is full",
+            "Mostly German-language from day one"
+           ],
+           "id": "state",
+           "pros": [
+            "No tuition",
+            "Place follows your address, not a deadline",
+            "Children make friends in the neighbourhood"
+           ],
+           "summary": "I will plan around picking 2–3 districts with good schools, then signing a lease inside the catchment. You register late after the Anmeldung.",
+           "title": "State school, chosen by the lease address"
+          },
+          {
+           "cons": [
+            "Limited places, entry by assessment",
+            "Entry is at the start of a branch, so it depends on your children's ages",
+            "School location fixes the district"
+           ],
+           "id": "sesb",
+           "pros": [
+            "Free public school",
+            "Keeps up Portuguese through to the Abitur",
+            "Half the class are Portuguese-speaking children"
+           ],
+           "summary": "I will plan around the SESB locations and the entry year for each child. Admission is by a language assessment and places are limited; you would still register at the catchment school as a fallback.",
+           "title": "German–Portuguese bilingual (SESB)"
+          },
+          {
+           "cons": [
+            "Tuition for two children",
+            "Places may be full mid-year",
+            "Commute depends on where a place opens"
+           ],
+           "id": "private",
+           "pros": [
+            "English-medium, easiest start if German is new",
+            "Apply directly, no catchment rule",
+            "You can choose the home separately"
+           ],
+           "summary": "I will plan around applications to 2–3 English-medium schools first; the lease then follows whichever school admits the children.",
+           "title": "International private school"
+          }
+         ],
+         "question": "Which school route should the children take in Berlin?",
+         "recommended": "state",
+         "why": "It is free, the place follows your address rather than a deadline you have already missed, and it fits a rental chosen near the school. If German is the worry, checking the SESB Portuguese branch in parallel costs nothing."
+        },
+        {
+         "component": "Text",
+         "id": "text_1",
+         "text": "Background: [Staatliche Europa-Schule Berlin flyer](https://www.berlin.de/sen/bildung/schule/besondere-schulangebote/staatliche-europaschule/flyer_sesb.pdf) · [Schulanmeldung 2027/28, Bezirk Mitte](https://www.berlin.de/ba-mitte/politik-und-verwaltung/aemter/schul-und-sportamt/schule/artikel.1419606.php) · [Anmeldung at the catchment school](https://service.berlin.de/dienstleistung/350804/)"
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "> **Warning: The lease address decides the state school**\n>\n> Berlin state-school places are tied to the catchment area of the home address, so the order is now: shortlist schools → sign a lease inside their catchment → register. One timing risk: if a child starts grade 1 in August 2027 (born 1 Oct 2020 – 30 Sep 2021), the Berlin-wide sign-up window closed on 16 Oct 2026. You would register late, once you have a Berlin address.\n\n1. **Decide the school route** (due by 3 Jan 2027, in progress)\n   - Route chosen\n   - Entry year noted for each child\n2. **Shortlist schools and the districts around them** (due by 17 Jan 2027, to do)\n   - 3–4 schools that fit each child's age\n   - 2–3 districts within walking distance\n   - Catchment boundaries checked with the district school office\n3. **Secure a rental near the schools** (due by 20 Feb 2027, to do)\n   - Lease signed\n   - Move-in date in early March\n4. **Confirm the two school places** (due by 15 Mar 2027, to do)\n   - Two places accepted\n   - Late registration filed after the Anmeldung\n5. **Move and set up life in Berlin** (due 31 Mar 2027, to do)\n   - Anmeldung done\n   - Health insurance, bank and phone\n   - Movers booked, keys collected\n\n**Which school route should the children take in Berlin?**\n\n- **State school, chosen by the lease address** (recommended): I will plan around picking 2–3 districts with good schools, then signing a lease inside the catchment. You register late after the Anmeldung.\n  - Pros: No tuition; Place follows your address, not a deadline; Children make friends in the neighbourhood\n  - Cons: You may not get the exact school you want if it is full; Mostly German-language from day one\n- **German–Portuguese bilingual (SESB)**: I will plan around the SESB locations and the entry year for each child. Admission is by a language assessment and places are limited; you would still register at the catchment school as a fallback.\n  - Pros: Free public school; Keeps up Portuguese through to the Abitur; Half the class are Portuguese-speaking children\n  - Cons: Limited places, entry by assessment; Entry is at the start of a branch, so it depends on your children's ages; School location fixes the district\n- **International private school**: I will plan around applications to 2–3 English-medium schools first; the lease then follows whichever school admits the children.\n  - Pros: English-medium, easiest start if German is new; Apply directly, no catchment rule; You can choose the home separately\n  - Cons: Tuition for two children; Places may be full mid-year; Commute depends on where a place opens\n\nRecommended: **State school, chosen by the lease address**. It is free, the place follows your address rather than a deadline you have already missed, and it fits a rental chosen near the school. If German is the worry, checking the SESB Portuguese branch in parallel costs nothing.\n\nChoose one option, or none of these. A short note may go with the answer.\n\nBackground: [Staatliche Europa-Schule Berlin flyer](https://www.berlin.de/sen/bildung/schule/besondere-schulangebote/staatliche-europaschule/flyer_sesb.pdf) · [Schulanmeldung 2027/28, Bezirk Mitte](https://www.berlin.de/ba-mitte/politik-und-verwaltung/aemter/schul-und-sportamt/schule/artikel.1419606.php) · [Anmeldung at the catchment school](https://service.berlin.de/dienstleistung/350804/)"
+   }
+  ]
+ },
+ "wakes": {
+  "178262e2-d8b8-4e66-ac0d-761a9edb1e5b": {
+   "task": "You asked: What kind of home should we look for in Berlin? The person chose: Rental near a school [near-school] (your recommendation).",
+   "outcome": "done",
+   "answer": "**School route for the March move.** Because you chose a rental near a school, the plan now runs school-first: shortlist schools and districts, then sign a lease inside the catchment. The deadline risk is on the canvas — a grade-1 place for August 2027 had to be registered by 16 October 2026 — so pick the school route there and I will adjust the milestones to it.\n\nSources: [SESB flyer (berlin.de)](https://www.berlin.de/sen/bildung/schule/besondere-schulangebote/staatliche-europaschule/flyer_sesb.pdf) · [Schulanmeldung 2027/28, Bezirk Mitte](https://www.berlin.de/ba-mitte/politik-und-verwaltung/aemter/schul-und-sportamt/schule/artikel.1419606.php) · [Anmeldung at the catchment school](https://service.berlin.de/dienstleistung/350804/)"
+  }
+ },
+ "first": "b5988d3d-27cd-406f-ab6e-a256df4177d8",
+ "answer": {
+  "status": 200,
+  "body": {
+   "answer": {
+    "choice": "near-school"
+   },
+   "status": "answered",
+   "woken": true
+  },
+  "text": "{\"answer\":{\"choice\":\"near-school\"},\"status\":\"answered\",\"woken\":true}"
+ },
+ "next": "178262e2-d8b8-4e66-ac0d-761a9edb1e5b"
+}

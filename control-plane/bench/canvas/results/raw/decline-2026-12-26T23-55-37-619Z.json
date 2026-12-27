@@ -1,0 +1,1088 @@
+{
+ "id": "decline-2026-12-26T23-55-37-619Z",
+ "row": {
+  "at": "2026-12-26T23:55:37.619Z",
+  "scenario": "decline",
+  "label": "claude-code/deepseek-flash",
+  "checks": {
+   "canvas_reached_page": true,
+   "milestones": true,
+   "decision_recommended": true,
+   "answer_kept": true,
+   "woke": true,
+   "next_canvas": true,
+   "note_furnished": true,
+   "note_three months": true,
+   "note_none": true,
+   "next_uses_note": true
+  },
+  "passed": true,
+  "seconds": 35,
+  "runs": [
+   "3bdf5db9-4fc2-47d9-9ed4-1b22c7757968",
+   "25381290-cd33-446b-a6ab-286d940d4d95"
+  ],
+  "canvases": 2,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 37646,
+   "output": 5537,
+   "cache_read": 75008,
+   "requests": 6
+  },
+  "cost_usd": 0.01839,
+  "note": ""
+ },
+ "scenario": "decline",
+ "label": "claude-code/deepseek-flash",
+ "app": "http://127.0.0.1:7482",
+ "events": {
+  "3bdf5db9-4fc2-47d9-9ed4-1b22c7757968": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "29298764-4e53-4d5f-8eb2-0012e69a6173",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "keyfacts_1",
+           "milestones_1",
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "In Berlin, school places usually follow the district you live in, so the kind of home you look for decides whether we settle the area and schools first or the home first. The milestones below are a draft and will be adjusted to your pick.",
+          "title": "The home choice sets the order of the plan",
+          "tone": "info"
+         },
+         {
+          "component": "KeyFacts",
+          "id": "keyfacts_1",
+          "items": [
+           {
+            "hint": "March 2027",
+            "label": "Move",
+            "value": "Lisbon → Berlin"
+           },
+           {
+            "label": "Household",
+            "value": "2 adults, 2 children"
+           },
+           {
+            "hint": "this week",
+            "label": "Settled first",
+            "value": "Home type"
+           }
+          ]
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "deliverables": [
+             "Home type confirmed",
+             "Shortlist of 2–3 districts"
+            ],
+            "due": "by Jan 10",
+            "status": "doing",
+            "title": "Choose the home type and area"
+           },
+           {
+            "deliverables": [
+             "Rent ceiling and deposit ready",
+             "Schufa, ID and income proofs in one folder"
+            ],
+            "due": "by Jan 20",
+            "status": "todo",
+            "title": "Set the budget and paperwork"
+           },
+           {
+            "due": "Jan 15 – Feb 20",
+            "status": "todo",
+            "title": "Home search and viewings"
+           },
+           {
+            "deliverables": [
+             "School or Kita applications submitted",
+             "Places confirmed"
+            ],
+            "due": "by Feb 28",
+            "status": "todo",
+            "title": "School places and Kita"
+           },
+           {
+            "deliverables": [
+             "Movers booked",
+             "Anmeldung appointment checked"
+            ],
+            "due": "by Feb 15",
+            "status": "todo",
+            "title": "Book the move"
+           },
+           {
+            "deliverables": [
+             "Keys handed over",
+             "Anmeldung done within 14 days",
+             "Bank account, health insurance and phone switched"
+            ],
+            "due": "March 2027",
+            "status": "todo",
+            "title": "Move and register"
+           }
+          ]
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "Competition is highest near popular schools",
+             "Fewer large flats in the best catchments"
+            ],
+            "id": "school",
+            "pros": [
+             "Short walk or ride to school for the children",
+             "School place and home search move together"
+            ],
+            "summary": "I will plan the search around school catchment areas: pick districts with places for both children, then find a rental inside them.",
+            "title": "Rental near a school"
+           },
+           {
+            "cons": [
+             "Higher rent per square metre",
+             "School places in the centre are tight"
+            ],
+            "id": "flat",
+            "pros": [
+             "Short commute, everything on the doorstep",
+             "More choice of rentals"
+            ],
+            "summary": "I will plan a central flat search first (Mitte, Prenzlauer Berg, Charlottenburg) and then match schools to the address.",
+            "title": "Flat in the centre"
+           },
+           {
+            "cons": [
+             "Longer commute to the centre",
+             "School and Kita spots depend heavily on the exact street"
+            ],
+            "id": "house",
+            "pros": [
+             "More space and a garden for the children",
+             "Lower rent for the size"
+            ],
+            "summary": "I will plan around the outer districts (e.g. Köpenick, Spandau, Zehlendorf): more space and a garden, longer commute.",
+            "title": "House at the edge of the city"
+           }
+          ],
+          "question": "What kind of home should we look for in Berlin?",
+          "recommended": "school",
+          "why": "With two children arriving for the school year, a rental inside a school catchment area prevents the usual trap of signing a lease and then finding no place nearby; the flat or house can be chosen once the schools are known."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "> **Info: The home choice sets the order of the plan**\n>\n> In Berlin, school places usually follow the district you live in, so the kind of home you look for decides whether we settle the area and schools first or the home first. The milestones below are a draft and will be adjusted to your pick.\n\n- **Move:** Lisbon → Berlin (March 2027)\n- **Household:** 2 adults, 2 children\n- **Settled first:** Home type (this week)\n\n1. **Choose the home type and area** (due by Jan 10, in progress)\n   - Home type confirmed\n   - Shortlist of 2–3 districts\n2. **Set the budget and paperwork** (due by Jan 20, to do)\n   - Rent ceiling and deposit ready\n   - Schufa, ID and income proofs in one folder\n3. **Home search and viewings** (due Jan 15 – Feb 20, to do)\n4. **School places and Kita** (due by Feb 28, to do)\n   - School or Kita applications submitted\n   - Places confirmed\n5. **Book the move** (due by Feb 15, to do)\n   - Movers booked\n   - Anmeldung appointment checked\n6. **Move and register** (due March 2027, to do)\n   - Keys handed over\n   - Anmeldung done within 14 days\n   - Bank account, health insurance and phone switched\n\n**What kind of home should we look for in Berlin?**\n\n- **Rental near a school** (recommended): I will plan the search around school catchment areas: pick districts with places for both children, then find a rental inside them.\n  - Pros: Short walk or ride to school for the children; School place and home search move together\n  - Cons: Competition is highest near popular schools; Fewer large flats in the best catchments\n- **Flat in the centre**: I will plan a central flat search first (Mitte, Prenzlauer Berg, Charlottenburg) and then match schools to the address.\n  - Pros: Short commute, everything on the doorstep; More choice of rentals\n  - Cons: Higher rent per square metre; School places in the centre are tight\n- **House at the edge of the city**: I will plan around the outer districts (e.g. Köpenick, Spandau, Zehlendorf): more space and a garden, longer commute.\n  - Pros: More space and a garden for the children; Lower rent for the size\n  - Cons: Longer commute to the centre; School and Kita spots depend heavily on the exact street\n\nRecommended: **Rental near a school**. With two children arriving for the school year, a rental inside a school catchment area prevents the usual trap of signing a lease and then finding no place nearby; the flat or house can be chosen once the schools are known.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "3bdf5db9-4fc2-47d9-9ed4-1b22c7757968",
+    "threadId": "visitor-ac0686278d1d9849763066c5ae444278",
+    "type": "RUN_FINISHED"
+   }
+  ],
+  "25381290-cd33-446b-a6ab-286d940d4d95": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "4a366491-7e00-4309-9e1e-f2ff4cb9e7e8",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "keyfacts_1",
+           "milestones_1",
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "Because you want a furnished flat for the first three months, the plan now starts with a ready-to-live-in rental from Lisbon for March–May, and the search for the long-term home moves to Berlin: viewings from April, lease from June. Trade-offs to handle: the interim landlord must confirm your registration in writing, and the children still need school and Kita places from March, even if only for the interim district.",
+          "title": "Furnished flat first, long-term home chosen on the ground",
+          "tone": "info"
+         },
+         {
+          "component": "KeyFacts",
+          "id": "keyfacts_1",
+          "items": [
+           {
+            "hint": "furnished, 3-month lease",
+            "label": "Interim flat",
+            "value": "March–May 2027"
+           },
+           {
+            "hint": "chosen after looking around",
+            "label": "Long-term lease",
+            "value": "from June 2027"
+           },
+           {
+            "hint": "needs the landlord's signed confirmation",
+            "label": "Anmeldung",
+            "value": "within 14 days of arrival"
+           }
+          ]
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "deliverables": [
+             "2–3 furnished flats shortlisted",
+             "Landlord confirms in writing they will sign the registration form",
+             "3-month lease signed for March–May"
+            ],
+            "due": "Jan 25",
+            "status": "doing",
+            "title": "Reserve the furnished flat"
+           },
+           {
+            "deliverables": [
+             "Schufa, ID, income proofs and deposit ready",
+             "Movers booked and furniture plan: store, ship or sell",
+             "Registration office appointment watched"
+            ],
+            "due": "Feb 15",
+            "status": "todo",
+            "title": "Prepare the rental file and book the move"
+           },
+           {
+            "deliverables": [
+             "Keys handed over",
+             "Anmeldung done within 14 days",
+             "Bank account, health insurance and phone switched"
+            ],
+            "due": "March 2027",
+            "status": "todo",
+            "title": "Arrive and register"
+           },
+           {
+            "deliverables": [
+             "Kita voucher and school place in the interim district",
+             "German support or welcome class checked"
+            ],
+            "due": "March 2027",
+            "status": "todo",
+            "title": "Enrol the children for the interim address"
+           },
+           {
+            "deliverables": [
+             "4–6 districts visited: commute, schools and Kita checked",
+             "Shortlist of 2–3 districts to settle in"
+            ],
+            "due": "March–May 2027",
+            "status": "todo",
+            "title": "Look around for the long-term area"
+           },
+           {
+            "deliverables": [
+             "Viewings start in April, while the furnished lease still runs",
+             "Lease signed for a June move-in",
+             "Notice given on the interim flat by the lease date"
+            ],
+            "due": "April–May 2027",
+            "status": "todo",
+            "title": "Search for the long-term home"
+           },
+           {
+            "deliverables": [
+             "Ummeldung done at the new address",
+             "School and Kita confirmed or switched for the new district",
+             "Interim flat handed back"
+            ],
+            "due": "June 2027",
+            "status": "todo",
+            "title": "Move into the long-term home"
+           }
+          ]
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "Fewer flats for four people",
+             "Often smaller or further from the centre"
+            ],
+            "id": "budget_2000",
+            "pros": [
+             "Keeps the bridge cheap"
+            ],
+            "summary": "I will aim at smaller or outer-district furnished flats and start booking right away, since the choice is thin.",
+            "title": "Up to €2,000 a month"
+           },
+           {
+            "cons": [
+             "Higher cost for the three months"
+            ],
+            "id": "budget_2500",
+            "pros": [
+             "Real choice of 3-room flats for four people",
+             "Good districts within reach"
+            ],
+            "summary": "I will search 3-room furnished flats across most districts and have a shortlist ready by late January.",
+            "title": "€2,000–2,800 a month"
+           },
+           {
+            "cons": [
+             "Most expensive bridge option"
+            ],
+            "id": "budget_high",
+            "pros": [
+             "Central and spacious",
+             "Fastest to book"
+            ],
+            "summary": "I will target central, larger furnished flats, where short-notice bookings are easiest.",
+            "title": "Over €2,800 a month"
+           }
+          ],
+          "question": "What is the monthly budget for the three-month furnished flat?",
+          "recommended": "budget_2500",
+          "why": "Four people need three rooms, and furnished three-month flats of that size mostly sit in this band; below €2,000 the choice narrows fast and you may end up far out for the very months you want to look around."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "> **Info: Furnished flat first, long-term home chosen on the ground**\n>\n> Because you want a furnished flat for the first three months, the plan now starts with a ready-to-live-in rental from Lisbon for March–May, and the search for the long-term home moves to Berlin: viewings from April, lease from June. Trade-offs to handle: the interim landlord must confirm your registration in writing, and the children still need school and Kita places from March, even if only for the interim district.\n\n- **Interim flat:** March–May 2027 (furnished, 3-month lease)\n- **Long-term lease:** from June 2027 (chosen after looking around)\n- **Anmeldung:** within 14 days of arrival (needs the landlord's signed confirmation)\n\n1. **Reserve the furnished flat** (due Jan 25, in progress)\n   - 2–3 furnished flats shortlisted\n   - Landlord confirms in writing they will sign the registration form\n   - 3-month lease signed for March–May\n2. **Prepare the rental file and book the move** (due Feb 15, to do)\n   - Schufa, ID, income proofs and deposit ready\n   - Movers booked and furniture plan: store, ship or sell\n   - Registration office appointment watched\n3. **Arrive and register** (due March 2027, to do)\n   - Keys handed over\n   - Anmeldung done within 14 days\n   - Bank account, health insurance and phone switched\n4. **Enrol the children for the interim address** (due March 2027, to do)\n   - Kita voucher and school place in the interim district\n   - German support or welcome class checked\n5. **Look around for the long-term area** (due March–May 2027, to do)\n   - 4–6 districts visited: commute, schools and Kita checked\n   - Shortlist of 2–3 districts to settle in\n6. **Search for the long-term home** (due April–May 2027, to do)\n   - Viewings start in April, while the furnished lease still runs\n   - Lease signed for a June move-in\n   - Notice given on the interim flat by the lease date\n7. **Move into the long-term home** (due June 2027, to do)\n   - Ummeldung done at the new address\n   - School and Kita confirmed or switched for the new district\n   - Interim flat handed back\n\n**What is the monthly budget for the three-month furnished flat?**\n\n- **Up to €2,000 a month**: I will aim at smaller or outer-district furnished flats and start booking right away, since the choice is thin.\n  - Pros: Keeps the bridge cheap\n  - Cons: Fewer flats for four people; Often smaller or further from the centre\n- **€2,000–2,800 a month** (recommended): I will search 3-room furnished flats across most districts and have a shortlist ready by late January.\n  - Pros: Real choice of 3-room flats for four people; Good districts within reach\n  - Cons: Higher cost for the three months\n- **Over €2,800 a month**: I will target central, larger furnished flats, where short-notice bookings are easiest.\n  - Pros: Central and spacious; Fastest to book\n  - Cons: Most expensive bridge option\n\nRecommended: **€2,000–2,800 a month**. Four people need three rooms, and furnished three-month flats of that size mostly sit in this band; below €2,000 the choice narrows fast and you may end up far out for the very months you want to look around.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "25381290-cd33-446b-a6ab-286d940d4d95",
+    "threadId": "visitor-ac0686278d1d9849763066c5ae444278",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "3bdf5db9-4fc2-47d9-9ed4-1b22c7757968": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "In Berlin, school places usually follow the district you live in, so the kind of home you look for decides whether we settle the area and schools first or the home first. The milestones below are a draft and will be adjusted to your pick.",
+       "title": "The home choice sets the order of the plan",
+       "tone": "info"
+      },
+      {
+       "component": "KeyFacts",
+       "items": [
+        {
+         "hint": "March 2027",
+         "label": "Move",
+         "value": "Lisbon → Berlin"
+        },
+        {
+         "label": "Household",
+         "value": "2 adults, 2 children"
+        },
+        {
+         "hint": "this week",
+         "label": "Settled first",
+         "value": "Home type"
+        }
+       ]
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "deliverables": [
+          "Home type confirmed",
+          "Shortlist of 2–3 districts"
+         ],
+         "due": "by Jan 10",
+         "status": "doing",
+         "title": "Choose the home type and area"
+        },
+        {
+         "deliverables": [
+          "Rent ceiling and deposit ready",
+          "Schufa, ID and income proofs in one folder"
+         ],
+         "due": "by Jan 20",
+         "status": "todo",
+         "title": "Set the budget and paperwork"
+        },
+        {
+         "due": "Jan 15 – Feb 20",
+         "status": "todo",
+         "title": "Home search and viewings"
+        },
+        {
+         "deliverables": [
+          "School or Kita applications submitted",
+          "Places confirmed"
+         ],
+         "due": "by Feb 28",
+         "status": "todo",
+         "title": "School places and Kita"
+        },
+        {
+         "deliverables": [
+          "Movers booked",
+          "Anmeldung appointment checked"
+         ],
+         "due": "by Feb 15",
+         "status": "todo",
+         "title": "Book the move"
+        },
+        {
+         "deliverables": [
+          "Keys handed over",
+          "Anmeldung done within 14 days",
+          "Bank account, health insurance and phone switched"
+         ],
+         "due": "March 2027",
+         "status": "todo",
+         "title": "Move and register"
+        }
+       ]
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "cons": [
+          "Competition is highest near popular schools",
+          "Fewer large flats in the best catchments"
+         ],
+         "id": "school",
+         "pros": [
+          "Short walk or ride to school for the children",
+          "School place and home search move together"
+         ],
+         "summary": "I will plan the search around school catchment areas: pick districts with places for both children, then find a rental inside them.",
+         "title": "Rental near a school"
+        },
+        {
+         "cons": [
+          "Higher rent per square metre",
+          "School places in the centre are tight"
+         ],
+         "id": "flat",
+         "pros": [
+          "Short commute, everything on the doorstep",
+          "More choice of rentals"
+         ],
+         "summary": "I will plan a central flat search first (Mitte, Prenzlauer Berg, Charlottenburg) and then match schools to the address.",
+         "title": "Flat in the centre"
+        },
+        {
+         "cons": [
+          "Longer commute to the centre",
+          "School and Kita spots depend heavily on the exact street"
+         ],
+         "id": "house",
+         "pros": [
+          "More space and a garden for the children",
+          "Lower rent for the size"
+         ],
+         "summary": "I will plan around the outer districts (e.g. Köpenick, Spandau, Zehlendorf): more space and a garden, longer commute.",
+         "title": "House at the edge of the city"
+        }
+       ],
+       "question": "What kind of home should we look for in Berlin?",
+       "recommended": "school",
+       "why": "With two children arriving for the school year, a rental inside a school catchment area prevents the usual trap of signing a lease and then finding no place nearby; the flat or house can be chosen once the schools are known."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-26T23:55:10.536606Z",
+    "fallback": false,
+    "id": "29298764-4e53-4d5f-8eb2-0012e69a6173",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "keyfacts_1",
+          "milestones_1",
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "In Berlin, school places usually follow the district you live in, so the kind of home you look for decides whether we settle the area and schools first or the home first. The milestones below are a draft and will be adjusted to your pick.",
+         "title": "The home choice sets the order of the plan",
+         "tone": "info"
+        },
+        {
+         "component": "KeyFacts",
+         "id": "keyfacts_1",
+         "items": [
+          {
+           "hint": "March 2027",
+           "label": "Move",
+           "value": "Lisbon → Berlin"
+          },
+          {
+           "label": "Household",
+           "value": "2 adults, 2 children"
+          },
+          {
+           "hint": "this week",
+           "label": "Settled first",
+           "value": "Home type"
+          }
+         ]
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "deliverables": [
+            "Home type confirmed",
+            "Shortlist of 2–3 districts"
+           ],
+           "due": "by Jan 10",
+           "status": "doing",
+           "title": "Choose the home type and area"
+          },
+          {
+           "deliverables": [
+            "Rent ceiling and deposit ready",
+            "Schufa, ID and income proofs in one folder"
+           ],
+           "due": "by Jan 20",
+           "status": "todo",
+           "title": "Set the budget and paperwork"
+          },
+          {
+           "due": "Jan 15 – Feb 20",
+           "status": "todo",
+           "title": "Home search and viewings"
+          },
+          {
+           "deliverables": [
+            "School or Kita applications submitted",
+            "Places confirmed"
+           ],
+           "due": "by Feb 28",
+           "status": "todo",
+           "title": "School places and Kita"
+          },
+          {
+           "deliverables": [
+            "Movers booked",
+            "Anmeldung appointment checked"
+           ],
+           "due": "by Feb 15",
+           "status": "todo",
+           "title": "Book the move"
+          },
+          {
+           "deliverables": [
+            "Keys handed over",
+            "Anmeldung done within 14 days",
+            "Bank account, health insurance and phone switched"
+           ],
+           "due": "March 2027",
+           "status": "todo",
+           "title": "Move and register"
+          }
+         ]
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "Competition is highest near popular schools",
+            "Fewer large flats in the best catchments"
+           ],
+           "id": "school",
+           "pros": [
+            "Short walk or ride to school for the children",
+            "School place and home search move together"
+           ],
+           "summary": "I will plan the search around school catchment areas: pick districts with places for both children, then find a rental inside them.",
+           "title": "Rental near a school"
+          },
+          {
+           "cons": [
+            "Higher rent per square metre",
+            "School places in the centre are tight"
+           ],
+           "id": "flat",
+           "pros": [
+            "Short commute, everything on the doorstep",
+            "More choice of rentals"
+           ],
+           "summary": "I will plan a central flat search first (Mitte, Prenzlauer Berg, Charlottenburg) and then match schools to the address.",
+           "title": "Flat in the centre"
+          },
+          {
+           "cons": [
+            "Longer commute to the centre",
+            "School and Kita spots depend heavily on the exact street"
+           ],
+           "id": "house",
+           "pros": [
+            "More space and a garden for the children",
+            "Lower rent for the size"
+           ],
+           "summary": "I will plan around the outer districts (e.g. Köpenick, Spandau, Zehlendorf): more space and a garden, longer commute.",
+           "title": "House at the edge of the city"
+          }
+         ],
+         "question": "What kind of home should we look for in Berlin?",
+         "recommended": "school",
+         "why": "With two children arriving for the school year, a rental inside a school catchment area prevents the usual trap of signing a lease and then finding no place nearby; the flat or house can be chosen once the schools are known."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "> **Info: The home choice sets the order of the plan**\n>\n> In Berlin, school places usually follow the district you live in, so the kind of home you look for decides whether we settle the area and schools first or the home first. The milestones below are a draft and will be adjusted to your pick.\n\n- **Move:** Lisbon → Berlin (March 2027)\n- **Household:** 2 adults, 2 children\n- **Settled first:** Home type (this week)\n\n1. **Choose the home type and area** (due by Jan 10, in progress)\n   - Home type confirmed\n   - Shortlist of 2–3 districts\n2. **Set the budget and paperwork** (due by Jan 20, to do)\n   - Rent ceiling and deposit ready\n   - Schufa, ID and income proofs in one folder\n3. **Home search and viewings** (due Jan 15 – Feb 20, to do)\n4. **School places and Kita** (due by Feb 28, to do)\n   - School or Kita applications submitted\n   - Places confirmed\n5. **Book the move** (due by Feb 15, to do)\n   - Movers booked\n   - Anmeldung appointment checked\n6. **Move and register** (due March 2027, to do)\n   - Keys handed over\n   - Anmeldung done within 14 days\n   - Bank account, health insurance and phone switched\n\n**What kind of home should we look for in Berlin?**\n\n- **Rental near a school** (recommended): I will plan the search around school catchment areas: pick districts with places for both children, then find a rental inside them.\n  - Pros: Short walk or ride to school for the children; School place and home search move together\n  - Cons: Competition is highest near popular schools; Fewer large flats in the best catchments\n- **Flat in the centre**: I will plan a central flat search first (Mitte, Prenzlauer Berg, Charlottenburg) and then match schools to the address.\n  - Pros: Short commute, everything on the doorstep; More choice of rentals\n  - Cons: Higher rent per square metre; School places in the centre are tight\n- **House at the edge of the city**: I will plan around the outer districts (e.g. Köpenick, Spandau, Zehlendorf): more space and a garden, longer commute.\n  - Pros: More space and a garden for the children; Lower rent for the size\n  - Cons: Longer commute to the centre; School and Kita spots depend heavily on the exact street\n\nRecommended: **Rental near a school**. With two children arriving for the school year, a rental inside a school catchment area prevents the usual trap of signing a lease and then finding no place nearby; the flat or house can be chosen once the schools are known.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ],
+  "25381290-cd33-446b-a6ab-286d940d4d95": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "Because you want a furnished flat for the first three months, the plan now starts with a ready-to-live-in rental from Lisbon for March–May, and the search for the long-term home moves to Berlin: viewings from April, lease from June. Trade-offs to handle: the interim landlord must confirm your registration in writing, and the children still need school and Kita places from March, even if only for the interim district.",
+       "title": "Furnished flat first, long-term home chosen on the ground",
+       "tone": "info"
+      },
+      {
+       "component": "KeyFacts",
+       "items": [
+        {
+         "hint": "furnished, 3-month lease",
+         "label": "Interim flat",
+         "value": "March–May 2027"
+        },
+        {
+         "hint": "chosen after looking around",
+         "label": "Long-term lease",
+         "value": "from June 2027"
+        },
+        {
+         "hint": "needs the landlord's signed confirmation",
+         "label": "Anmeldung",
+         "value": "within 14 days of arrival"
+        }
+       ]
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "deliverables": [
+          "2–3 furnished flats shortlisted",
+          "Landlord confirms in writing they will sign the registration form",
+          "3-month lease signed for March–May"
+         ],
+         "due": "Jan 25",
+         "status": "doing",
+         "title": "Reserve the furnished flat"
+        },
+        {
+         "deliverables": [
+          "Schufa, ID, income proofs and deposit ready",
+          "Movers booked and furniture plan: store, ship or sell",
+          "Registration office appointment watched"
+         ],
+         "due": "Feb 15",
+         "status": "todo",
+         "title": "Prepare the rental file and book the move"
+        },
+        {
+         "deliverables": [
+          "Keys handed over",
+          "Anmeldung done within 14 days",
+          "Bank account, health insurance and phone switched"
+         ],
+         "due": "March 2027",
+         "status": "todo",
+         "title": "Arrive and register"
+        },
+        {
+         "deliverables": [
+          "Kita voucher and school place in the interim district",
+          "German support or welcome class checked"
+         ],
+         "due": "March 2027",
+         "status": "todo",
+         "title": "Enrol the children for the interim address"
+        },
+        {
+         "deliverables": [
+          "4–6 districts visited: commute, schools and Kita checked",
+          "Shortlist of 2–3 districts to settle in"
+         ],
+         "due": "March–May 2027",
+         "status": "todo",
+         "title": "Look around for the long-term area"
+        },
+        {
+         "deliverables": [
+          "Viewings start in April, while the furnished lease still runs",
+          "Lease signed for a June move-in",
+          "Notice given on the interim flat by the lease date"
+         ],
+         "due": "April–May 2027",
+         "status": "todo",
+         "title": "Search for the long-term home"
+        },
+        {
+         "deliverables": [
+          "Ummeldung done at the new address",
+          "School and Kita confirmed or switched for the new district",
+          "Interim flat handed back"
+         ],
+         "due": "June 2027",
+         "status": "todo",
+         "title": "Move into the long-term home"
+        }
+       ]
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "cons": [
+          "Fewer flats for four people",
+          "Often smaller or further from the centre"
+         ],
+         "id": "budget_2000",
+         "pros": [
+          "Keeps the bridge cheap"
+         ],
+         "summary": "I will aim at smaller or outer-district furnished flats and start booking right away, since the choice is thin.",
+         "title": "Up to €2,000 a month"
+        },
+        {
+         "cons": [
+          "Higher cost for the three months"
+         ],
+         "id": "budget_2500",
+         "pros": [
+          "Real choice of 3-room flats for four people",
+          "Good districts within reach"
+         ],
+         "summary": "I will search 3-room furnished flats across most districts and have a shortlist ready by late January.",
+         "title": "€2,000–2,800 a month"
+        },
+        {
+         "cons": [
+          "Most expensive bridge option"
+         ],
+         "id": "budget_high",
+         "pros": [
+          "Central and spacious",
+          "Fastest to book"
+         ],
+         "summary": "I will target central, larger furnished flats, where short-notice bookings are easiest.",
+         "title": "Over €2,800 a month"
+        }
+       ],
+       "question": "What is the monthly budget for the three-month furnished flat?",
+       "recommended": "budget_2500",
+       "why": "Four people need three rooms, and furnished three-month flats of that size mostly sit in this band; below €2,000 the choice narrows fast and you may end up far out for the very months you want to look around."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-26T23:55:35.259202Z",
+    "fallback": false,
+    "id": "4a366491-7e00-4309-9e1e-f2ff4cb9e7e8",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "keyfacts_1",
+          "milestones_1",
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "Because you want a furnished flat for the first three months, the plan now starts with a ready-to-live-in rental from Lisbon for March–May, and the search for the long-term home moves to Berlin: viewings from April, lease from June. Trade-offs to handle: the interim landlord must confirm your registration in writing, and the children still need school and Kita places from March, even if only for the interim district.",
+         "title": "Furnished flat first, long-term home chosen on the ground",
+         "tone": "info"
+        },
+        {
+         "component": "KeyFacts",
+         "id": "keyfacts_1",
+         "items": [
+          {
+           "hint": "furnished, 3-month lease",
+           "label": "Interim flat",
+           "value": "March–May 2027"
+          },
+          {
+           "hint": "chosen after looking around",
+           "label": "Long-term lease",
+           "value": "from June 2027"
+          },
+          {
+           "hint": "needs the landlord's signed confirmation",
+           "label": "Anmeldung",
+           "value": "within 14 days of arrival"
+          }
+         ]
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "deliverables": [
+            "2–3 furnished flats shortlisted",
+            "Landlord confirms in writing they will sign the registration form",
+            "3-month lease signed for March–May"
+           ],
+           "due": "Jan 25",
+           "status": "doing",
+           "title": "Reserve the furnished flat"
+          },
+          {
+           "deliverables": [
+            "Schufa, ID, income proofs and deposit ready",
+            "Movers booked and furniture plan: store, ship or sell",
+            "Registration office appointment watched"
+           ],
+           "due": "Feb 15",
+           "status": "todo",
+           "title": "Prepare the rental file and book the move"
+          },
+          {
+           "deliverables": [
+            "Keys handed over",
+            "Anmeldung done within 14 days",
+            "Bank account, health insurance and phone switched"
+           ],
+           "due": "March 2027",
+           "status": "todo",
+           "title": "Arrive and register"
+          },
+          {
+           "deliverables": [
+            "Kita voucher and school place in the interim district",
+            "German support or welcome class checked"
+           ],
+           "due": "March 2027",
+           "status": "todo",
+           "title": "Enrol the children for the interim address"
+          },
+          {
+           "deliverables": [
+            "4–6 districts visited: commute, schools and Kita checked",
+            "Shortlist of 2–3 districts to settle in"
+           ],
+           "due": "March–May 2027",
+           "status": "todo",
+           "title": "Look around for the long-term area"
+          },
+          {
+           "deliverables": [
+            "Viewings start in April, while the furnished lease still runs",
+            "Lease signed for a June move-in",
+            "Notice given on the interim flat by the lease date"
+           ],
+           "due": "April–May 2027",
+           "status": "todo",
+           "title": "Search for the long-term home"
+          },
+          {
+           "deliverables": [
+            "Ummeldung done at the new address",
+            "School and Kita confirmed or switched for the new district",
+            "Interim flat handed back"
+           ],
+           "due": "June 2027",
+           "status": "todo",
+           "title": "Move into the long-term home"
+          }
+         ]
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "Fewer flats for four people",
+            "Often smaller or further from the centre"
+           ],
+           "id": "budget_2000",
+           "pros": [
+            "Keeps the bridge cheap"
+           ],
+           "summary": "I will aim at smaller or outer-district furnished flats and start booking right away, since the choice is thin.",
+           "title": "Up to €2,000 a month"
+          },
+          {
+           "cons": [
+            "Higher cost for the three months"
+           ],
+           "id": "budget_2500",
+           "pros": [
+            "Real choice of 3-room flats for four people",
+            "Good districts within reach"
+           ],
+           "summary": "I will search 3-room furnished flats across most districts and have a shortlist ready by late January.",
+           "title": "€2,000–2,800 a month"
+          },
+          {
+           "cons": [
+            "Most expensive bridge option"
+           ],
+           "id": "budget_high",
+           "pros": [
+            "Central and spacious",
+            "Fastest to book"
+           ],
+           "summary": "I will target central, larger furnished flats, where short-notice bookings are easiest.",
+           "title": "Over €2,800 a month"
+          }
+         ],
+         "question": "What is the monthly budget for the three-month furnished flat?",
+         "recommended": "budget_2500",
+         "why": "Four people need three rooms, and furnished three-month flats of that size mostly sit in this band; below €2,000 the choice narrows fast and you may end up far out for the very months you want to look around."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "> **Info: Furnished flat first, long-term home chosen on the ground**\n>\n> Because you want a furnished flat for the first three months, the plan now starts with a ready-to-live-in rental from Lisbon for March–May, and the search for the long-term home moves to Berlin: viewings from April, lease from June. Trade-offs to handle: the interim landlord must confirm your registration in writing, and the children still need school and Kita places from March, even if only for the interim district.\n\n- **Interim flat:** March–May 2027 (furnished, 3-month lease)\n- **Long-term lease:** from June 2027 (chosen after looking around)\n- **Anmeldung:** within 14 days of arrival (needs the landlord's signed confirmation)\n\n1. **Reserve the furnished flat** (due Jan 25, in progress)\n   - 2–3 furnished flats shortlisted\n   - Landlord confirms in writing they will sign the registration form\n   - 3-month lease signed for March–May\n2. **Prepare the rental file and book the move** (due Feb 15, to do)\n   - Schufa, ID, income proofs and deposit ready\n   - Movers booked and furniture plan: store, ship or sell\n   - Registration office appointment watched\n3. **Arrive and register** (due March 2027, to do)\n   - Keys handed over\n   - Anmeldung done within 14 days\n   - Bank account, health insurance and phone switched\n4. **Enrol the children for the interim address** (due March 2027, to do)\n   - Kita voucher and school place in the interim district\n   - German support or welcome class checked\n5. **Look around for the long-term area** (due March–May 2027, to do)\n   - 4–6 districts visited: commute, schools and Kita checked\n   - Shortlist of 2–3 districts to settle in\n6. **Search for the long-term home** (due April–May 2027, to do)\n   - Viewings start in April, while the furnished lease still runs\n   - Lease signed for a June move-in\n   - Notice given on the interim flat by the lease date\n7. **Move into the long-term home** (due June 2027, to do)\n   - Ummeldung done at the new address\n   - School and Kita confirmed or switched for the new district\n   - Interim flat handed back\n\n**What is the monthly budget for the three-month furnished flat?**\n\n- **Up to €2,000 a month**: I will aim at smaller or outer-district furnished flats and start booking right away, since the choice is thin.\n  - Pros: Keeps the bridge cheap\n  - Cons: Fewer flats for four people; Often smaller or further from the centre\n- **€2,000–2,800 a month** (recommended): I will search 3-room furnished flats across most districts and have a shortlist ready by late January.\n  - Pros: Real choice of 3-room flats for four people; Good districts within reach\n  - Cons: Higher cost for the three months\n- **Over €2,800 a month**: I will target central, larger furnished flats, where short-notice bookings are easiest.\n  - Pros: Central and spacious; Fastest to book\n  - Cons: Most expensive bridge option\n\nRecommended: **€2,000–2,800 a month**. Four people need three rooms, and furnished three-month flats of that size mostly sit in this band; below €2,000 the choice narrows fast and you may end up far out for the very months you want to look around.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ]
+ },
+ "wakes": {
+  "25381290-cd33-446b-a6ab-286d940d4d95": {
+   "task": "You asked: What kind of home should we look for in Berlin? The person chose none of your options. Their note: \"None of these: we want to rent a furnished flat for the first three months and look around.\"",
+   "outcome": "done",
+   "answer": "**Lisbon → Berlin, March 2027 — furnished flat first, then look around.**\n\nBecause you want a furnished flat for the first three months, the plan now starts with a ready-to-live-in 3-month rental from March to May, and the search for the long-term home happens on the ground, with viewings from April and a lease from June. The updated milestones and the budget question are on the canvas — pick a budget there and I will set the interim flat search to it."
+  }
+ },
+ "first": "3bdf5db9-4fc2-47d9-9ed4-1b22c7757968",
+ "answer": {
+  "status": 200,
+  "body": {
+   "answer": {
+    "choice": null,
+    "declined": true,
+    "note": "None of these: we want to rent a furnished flat for the first three months and look around."
+   },
+   "status": "answered",
+   "woken": true
+  },
+  "text": "{\"answer\":{\"choice\":null,\"declined\":true,\"note\":\"None of these: we want to rent a furnished flat for the first three months and look around.\"},\"status\":\"answered\",\"woken\":true}"
+ },
+ "next": "25381290-cd33-446b-a6ab-286d940d4d95"
+}

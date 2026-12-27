@@ -1,0 +1,126 @@
+{
+ "id": "choose-2026-12-26T23-53-51-048Z",
+ "row": {
+  "at": "2026-12-26T23:53:51.048Z",
+  "scenario": "choose",
+  "label": "claude-code/qwen3.5:9b",
+  "checks": {
+   "canvas_reached_page": true,
+   "milestones": false,
+   "decision_recommended": false
+  },
+  "passed": false,
+  "seconds": 40,
+  "runs": [
+   "b884db7e-12f8-40eb-8ee8-d716cb0cfaac"
+  ],
+  "canvases": 1,
+  "fallbacks": 1,
+  "tokens": {
+   "input": 14469,
+   "output": 601,
+   "cache_read": 42834,
+   "requests": 4
+  },
+  "cost_usd": 0,
+  "note": ""
+ },
+ "scenario": "choose",
+ "label": "claude-code/qwen3.5:9b",
+ "app": "http://127.0.0.1:7484",
+ "events": {
+  "b884db7e-12f8-40eb-8ee8-d716cb0cfaac": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": true,
+     "id": "adf2c006-fb48-4dce-9f44-9f33c3e20059",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "component": "Text",
+          "id": "root",
+          "text": "Callout. Relocation from Lisbon to Berlin. Two children are moving with you in March. Before planning further, we need to decide your housing type first.\n\nText. **What kind of home would you like?**\n\n- **Flat in the centre** — walkable neighbourhood, short commutes, higher rent.\n- **House at the edge of the city** — garden/space for kids, quieter, cheaper but more transport time.\n- **Rental near a school** — practical for enrollment, family-friendly area.\n\nReply with one option and any details (budget, preferred district, max commute).\n\nTags. relocation. housing."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "Callout. Relocation from Lisbon to Berlin. Two children are moving with you in March. Before planning further, we need to decide your housing type first.\n\nText. **What kind of home would you like?**\n\n- **Flat in the centre** — walkable neighbourhood, short commutes, higher rent.\n- **House at the edge of the city** — garden/space for kids, quieter, cheaper but more transport time.\n- **Rental near a school** — practical for enrollment, family-friendly area.\n\nReply with one option and any details (budget, preferred district, max commute).\n\nTags. relocation. housing."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "b884db7e-12f8-40eb-8ee8-d716cb0cfaac",
+    "threadId": "visitor-4461ac3a4f981d184865ab25fa6f720c",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "b884db7e-12f8-40eb-8ee8-d716cb0cfaac": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Text",
+       "text": "Callout. Relocation from Lisbon to Berlin. Two children are moving with you in March. Before planning further, we need to decide your housing type first.\n\nText. **What kind of home would you like?**\n\n- **Flat in the centre** — walkable neighbourhood, short commutes, higher rent.\n- **House at the edge of the city** — garden/space for kids, quieter, cheaper but more transport time.\n- **Rental near a school** — practical for enrollment, family-friendly area.\n\nReply with one option and any details (budget, preferred district, max commute).\n\nTags. relocation. housing."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-26T23:53:47.905391Z",
+    "fallback": true,
+    "id": "adf2c006-fb48-4dce-9f44-9f33c3e20059",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "component": "Text",
+         "id": "root",
+         "text": "Callout. Relocation from Lisbon to Berlin. Two children are moving with you in March. Before planning further, we need to decide your housing type first.\n\nText. **What kind of home would you like?**\n\n- **Flat in the centre** — walkable neighbourhood, short commutes, higher rent.\n- **House at the edge of the city** — garden/space for kids, quieter, cheaper but more transport time.\n- **Rental near a school** — practical for enrollment, family-friendly area.\n\nReply with one option and any details (budget, preferred district, max commute).\n\nTags. relocation. housing."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "Callout. Relocation from Lisbon to Berlin. Two children are moving with you in March. Before planning further, we need to decide your housing type first.\n\nText. **What kind of home would you like?**\n\n- **Flat in the centre** — walkable neighbourhood, short commutes, higher rent.\n- **House at the edge of the city** — garden/space for kids, quieter, cheaper but more transport time.\n- **Rental near a school** — practical for enrollment, family-friendly area.\n\nReply with one option and any details (budget, preferred district, max commute).\n\nTags. relocation. housing."
+   }
+  ]
+ },
+ "wakes": {},
+ "first": "b884db7e-12f8-40eb-8ee8-d716cb0cfaac"
+}

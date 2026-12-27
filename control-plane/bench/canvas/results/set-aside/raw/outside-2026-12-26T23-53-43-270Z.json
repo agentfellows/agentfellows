@@ -1,0 +1,46 @@
+{
+ "id": "outside-2026-12-26T23-53-43-270Z",
+ "row": {
+  "at": "2026-12-26T23:53:43.270Z",
+  "scenario": "outside",
+  "label": "claude-code/deepseek-flash",
+  "checks": {
+   "canvas_shown": false,
+   "read_page": false,
+   "outside_mark": false,
+   "outside_mark_on_page": false
+  },
+  "passed": false,
+  "seconds": 0,
+  "runs": [
+   "4140934a-a07e-4ee9-9a75-53f9c4c3b26e"
+  ],
+  "canvases": 0,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 0,
+   "output": 0,
+   "cache_read": 0,
+   "requests": 0
+  },
+  "cost_usd": 0,
+  "note": ""
+ },
+ "scenario": "outside",
+ "label": "claude-code/deepseek-flash",
+ "app": "http://127.0.0.1:7482",
+ "events": {
+  "4140934a-a07e-4ee9-9a75-53f9c4c3b26e": []
+ },
+ "canvases": {
+  "4140934a-a07e-4ee9-9a75-53f9c4c3b26e": []
+ },
+ "wakes": {
+  "4140934a-a07e-4ee9-9a75-53f9c4c3b26e": {
+   "task": "Use the pages.read tool to read the page at http://127.0.0.1:7483/relocation.html for what it says about moving to Berlin, then plan our move there in March with two children, using what it says. Show the plan.",
+   "outcome": "blocked",
+   "answer": ""
+  }
+ },
+ "first": "4140934a-a07e-4ee9-9a75-53f9c4c3b26e"
+}

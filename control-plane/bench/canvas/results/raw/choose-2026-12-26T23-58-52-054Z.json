@@ -1,0 +1,31 @@
+{
+ "id": "choose-2026-12-26T23-58-52-054Z",
+ "row": {
+  "at": "2026-12-26T23:58:52.054Z",
+  "scenario": "choose",
+  "label": "claude-code/qwen3.5:9b",
+  "checks": {},
+  "passed": false,
+  "seconds": 301,
+  "runs": [
+   "75bb7454-abd7-4b25-a39a-21e6d8fe207c"
+  ],
+  "canvases": 0,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 100967,
+   "output": 3876,
+   "cache_read": 267609,
+   "requests": 15
+  },
+  "cost_usd": 0,
+  "note": "fetch failed"
+ },
+ "scenario": "choose",
+ "label": "claude-code/qwen3.5:9b",
+ "app": "http://127.0.0.1:7484",
+ "events": {},
+ "canvases": {},
+ "wakes": {},
+ "first": "75bb7454-abd7-4b25-a39a-21e6d8fe207c"
+}

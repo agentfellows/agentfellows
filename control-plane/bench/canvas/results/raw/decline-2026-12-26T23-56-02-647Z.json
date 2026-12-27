@@ -1,0 +1,777 @@
+{
+ "id": "decline-2026-12-26T23-56-02-647Z",
+ "row": {
+  "at": "2026-12-26T23:56:02.647Z",
+  "scenario": "decline",
+  "label": "claude-code/deepseek-flash",
+  "checks": {
+   "canvas_reached_page": true,
+   "milestones": true,
+   "decision_recommended": true,
+   "answer_kept": true,
+   "woke": true,
+   "next_canvas": true,
+   "note_furnished": true,
+   "note_three months": true,
+   "note_none": true,
+   "next_uses_note": true
+  },
+  "passed": true,
+  "seconds": 25,
+  "runs": [
+   "79cd789f-fce5-4dd2-9010-f7d10a49c993",
+   "b48798e4-b56f-4b87-84bb-c50704806723"
+  ],
+  "canvases": 2,
+  "fallbacks": 0,
+  "tokens": {
+   "input": 37627,
+   "output": 3126,
+   "cache_read": 70528,
+   "requests": 6
+  },
+  "cost_usd": 0.01546,
+  "note": ""
+ },
+ "scenario": "decline",
+ "label": "claude-code/deepseek-flash",
+ "app": "http://127.0.0.1:7482",
+ "events": {
+  "79cd789f-fce5-4dd2-9010-f7d10a49c993": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "833f248d-0f38-465a-b76e-18015fb7a1fe",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "milestones_1",
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "The kind of home you choose sets the school district, the commute and how early you need to start searching. Pick one and I will build the rest of the March plan around it.",
+          "title": "Home type first",
+          "tone": "info"
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "deliverables": [
+             "One option picked on the canvas"
+            ],
+            "due": "This week",
+            "status": "doing",
+            "title": "Choose the home type"
+           },
+           {
+            "deliverables": [
+             "2–3 areas to visit",
+             "School options for both children"
+            ],
+            "due": "January",
+            "status": "todo",
+            "title": "Shortlist neighbourhoods and schools"
+           },
+           {
+            "deliverables": [
+             "Signed lease",
+             "Registration applications submitted"
+            ],
+            "due": "February",
+            "status": "todo",
+            "title": "Secure housing and school places"
+           },
+           {
+            "deliverables": [
+             "Keys collected",
+             "Children enrolled and starting school"
+            ],
+            "due": "March",
+            "status": "todo",
+            "title": "Move and settle in"
+           }
+          ]
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "id": "flat_centre",
+            "summary": "I will plan a compact central search, with school options close to home and a short commute.",
+            "title": "A flat in the centre"
+           },
+           {
+            "id": "house_edge",
+            "summary": "I will plan for more space, longer school commutes and a search along the outer districts.",
+            "title": "A house at the edge of the city"
+           },
+           {
+            "id": "rental_school",
+            "summary": "I will start from schools with places for both children, then search for rentals within walking distance.",
+            "title": "A rental near a school"
+           }
+          ],
+          "question": "What kind of home should we look for in Berlin?",
+          "recommended": "rental_school",
+          "why": "With two children, a school place is the hardest thing to arrange and the one that fixes your daily routine; a rental keeps the first year flexible while you learn the city."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "> **Info: Home type first**\n>\n> The kind of home you choose sets the school district, the commute and how early you need to start searching. Pick one and I will build the rest of the March plan around it.\n\n1. **Choose the home type** (due This week, in progress)\n   - One option picked on the canvas\n2. **Shortlist neighbourhoods and schools** (due January, to do)\n   - 2–3 areas to visit\n   - School options for both children\n3. **Secure housing and school places** (due February, to do)\n   - Signed lease\n   - Registration applications submitted\n4. **Move and settle in** (due March, to do)\n   - Keys collected\n   - Children enrolled and starting school\n\n**What kind of home should we look for in Berlin?**\n\n- **A flat in the centre**: I will plan a compact central search, with school options close to home and a short commute.\n- **A house at the edge of the city**: I will plan for more space, longer school commutes and a search along the outer districts.\n- **A rental near a school** (recommended): I will start from schools with places for both children, then search for rentals within walking distance.\n\nRecommended: **A rental near a school**. With two children, a school place is the hardest thing to arrange and the one that fixes your daily routine; a rental keeps the first year flexible while you learn the city.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "79cd789f-fce5-4dd2-9010-f7d10a49c993",
+    "threadId": "visitor-8b4b07d0feef1a43f7d5afa7a1835353",
+    "type": "RUN_FINISHED"
+   }
+  ],
+  "b48798e4-b56f-4b87-84bb-c50704806723": [
+   {
+    "name": "canvas",
+    "type": "CUSTOM",
+    "value": {
+     "answers": {},
+     "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+     "fallback": false,
+     "id": "d9ba401d-d42c-4310-ae93-abe7c8a0620c",
+     "messages": [
+      {
+       "createSurface": {
+        "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      },
+      {
+       "updateComponents": {
+        "components": [
+         {
+          "children": [
+           "callout_1",
+           "milestones_1",
+           "decision_1"
+          ],
+          "component": "Section",
+          "id": "root",
+          "title": ""
+         },
+         {
+          "component": "Callout",
+          "id": "callout_1",
+          "text": "Because you want a furnished flat for the first three months, the plan now starts with a ready-to-live-in rental from March to May, and the search for your long-term home happens on the ground, with viewings from April and a lease from June.",
+          "title": "Furnished first, then look around",
+          "tone": "info"
+         },
+         {
+          "component": "Milestones",
+          "id": "milestones_1",
+          "items": [
+           {
+            "deliverables": [
+             "Shortlist of furnished 3-month rentals",
+             "Lease signed, ideally with a landlord confirmation you can register with"
+            ],
+            "due": "January",
+            "status": "doing",
+            "title": "Find a furnished flat, March to May"
+           },
+           {
+            "deliverables": [
+             "Movers booked",
+             "What ships to Berlin and what stays in storage decided"
+            ],
+            "due": "February",
+            "title": "Plan the move"
+           },
+           {
+            "deliverables": [
+             "Keys collected",
+             "Berlin registration (Anmeldung) done",
+             "School visits started in 2–3 districts"
+            ],
+            "due": "March",
+            "title": "Arrive and register"
+           },
+           {
+            "deliverables": [
+             "Viewings in the shortlisted districts",
+             "Schools seen with both children in mind",
+             "Long-term area chosen"
+            ],
+            "due": "April",
+            "title": "Look around on the ground"
+           },
+           {
+            "deliverables": [
+             "Lease signed from June",
+             "School places requested for the chosen address"
+            ],
+            "due": "May",
+            "title": "Sign the long-term lease"
+           }
+          ]
+         },
+         {
+          "component": "Decision",
+          "id": "decision_1",
+          "options": [
+           {
+            "cons": [
+             "Tight for four people",
+             "Likely further from the centre"
+            ],
+            "id": "value",
+            "pros": [
+             "Keeps three months cheap",
+             "More flats available"
+            ],
+            "summary": "I will search outer districts and smaller 2–3 room flats. Expect to compromise on space or commute.",
+            "title": "Under €1,800 a month"
+           },
+           {
+            "cons": [
+             "Fewer listings than cheaper bands",
+             "You need to move fast when one appears"
+            ],
+            "id": "mid",
+            "pros": [
+             "Realistic for a furnished flat for four",
+             "Good access to most districts you might settle in"
+            ],
+            "summary": "I will search furnished 3-room flats inside the Ring first, and prepare for a shorter list.",
+            "title": "€1,800–2,800 a month"
+           },
+           {
+            "cons": [
+             "Costs the most",
+             "The premium is wasted if you leave after three months"
+            ],
+            "id": "high",
+            "pros": [
+             "Most choice and best locations",
+             "Easier to find a short 3-month term"
+            ],
+            "summary": "I will search central, larger furnished flats to widen the choice and shorten the search.",
+            "title": "Over €2,800 a month"
+           }
+          ],
+          "question": "What monthly budget should we set for the furnished three-month rental?",
+          "recommended": "mid",
+          "why": "Short-term furnished flats carry a big premium over unfurnished ones, and for four people a 3-room flat in that range is the realistic middle: enough choice inside the Ring without paying for space you will leave in three months."
+         }
+        ],
+        "surfaceId": "canvas_1"
+       },
+       "version": "v1.0"
+      }
+     ],
+     "n": 1,
+     "outside": false,
+     "surfaceId": "canvas_1",
+     "text": "> **Info: Furnished first, then look around**\n>\n> Because you want a furnished flat for the first three months, the plan now starts with a ready-to-live-in rental from March to May, and the search for your long-term home happens on the ground, with viewings from April and a lease from June.\n\n1. **Find a furnished flat, March to May** (due January, in progress)\n   - Shortlist of furnished 3-month rentals\n   - Lease signed, ideally with a landlord confirmation you can register with\n2. **Plan the move** (due February, to do)\n   - Movers booked\n   - What ships to Berlin and what stays in storage decided\n3. **Arrive and register** (due March, to do)\n   - Keys collected\n   - Berlin registration (Anmeldung) done\n   - School visits started in 2–3 districts\n4. **Look around on the ground** (due April, to do)\n   - Viewings in the shortlisted districts\n   - Schools seen with both children in mind\n   - Long-term area chosen\n5. **Sign the long-term lease** (due May, to do)\n   - Lease signed from June\n   - School places requested for the chosen address\n\n**What monthly budget should we set for the furnished three-month rental?**\n\n- **Under €1,800 a month**: I will search outer districts and smaller 2–3 room flats. Expect to compromise on space or commute.\n  - Pros: Keeps three months cheap; More flats available\n  - Cons: Tight for four people; Likely further from the centre\n- **€1,800–2,800 a month** (recommended): I will search furnished 3-room flats inside the Ring first, and prepare for a shorter list.\n  - Pros: Realistic for a furnished flat for four; Good access to most districts you might settle in\n  - Cons: Fewer listings than cheaper bands; You need to move fast when one appears\n- **Over €2,800 a month**: I will search central, larger furnished flats to widen the choice and shorten the search.\n  - Pros: Most choice and best locations; Easier to find a short 3-month term\n  - Cons: Costs the most; The premium is wasted if you leave after three months\n\nRecommended: **€1,800–2,800 a month**. Short-term furnished flats carry a big premium over unfurnished ones, and for four people a 3-room flat in that range is the realistic middle: enough choice inside the Ring without paying for space you will leave in three months.\n\nChoose one option, or none of these. A short note may go with the answer."
+    }
+   },
+   {
+    "result": {
+     "outcome": "done"
+    },
+    "runId": "b48798e4-b56f-4b87-84bb-c50704806723",
+    "threadId": "visitor-8b4b07d0feef1a43f7d5afa7a1835353",
+    "type": "RUN_FINISHED"
+   }
+  ]
+ },
+ "canvases": {
+  "79cd789f-fce5-4dd2-9010-f7d10a49c993": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "The kind of home you choose sets the school district, the commute and how early you need to start searching. Pick one and I will build the rest of the March plan around it.",
+       "title": "Home type first",
+       "tone": "info"
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "deliverables": [
+          "One option picked on the canvas"
+         ],
+         "due": "This week",
+         "status": "doing",
+         "title": "Choose the home type"
+        },
+        {
+         "deliverables": [
+          "2–3 areas to visit",
+          "School options for both children"
+         ],
+         "due": "January",
+         "status": "todo",
+         "title": "Shortlist neighbourhoods and schools"
+        },
+        {
+         "deliverables": [
+          "Signed lease",
+          "Registration applications submitted"
+         ],
+         "due": "February",
+         "status": "todo",
+         "title": "Secure housing and school places"
+        },
+        {
+         "deliverables": [
+          "Keys collected",
+          "Children enrolled and starting school"
+         ],
+         "due": "March",
+         "status": "todo",
+         "title": "Move and settle in"
+        }
+       ]
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "id": "flat_centre",
+         "summary": "I will plan a compact central search, with school options close to home and a short commute.",
+         "title": "A flat in the centre"
+        },
+        {
+         "id": "house_edge",
+         "summary": "I will plan for more space, longer school commutes and a search along the outer districts.",
+         "title": "A house at the edge of the city"
+        },
+        {
+         "id": "rental_school",
+         "summary": "I will start from schools with places for both children, then search for rentals within walking distance.",
+         "title": "A rental near a school"
+        }
+       ],
+       "question": "What kind of home should we look for in Berlin?",
+       "recommended": "rental_school",
+       "why": "With two children, a school place is the hardest thing to arrange and the one that fixes your daily routine; a rental keeps the first year flexible while you learn the city."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-26T23:55:43.305341Z",
+    "fallback": false,
+    "id": "833f248d-0f38-465a-b76e-18015fb7a1fe",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "milestones_1",
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "The kind of home you choose sets the school district, the commute and how early you need to start searching. Pick one and I will build the rest of the March plan around it.",
+         "title": "Home type first",
+         "tone": "info"
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "deliverables": [
+            "One option picked on the canvas"
+           ],
+           "due": "This week",
+           "status": "doing",
+           "title": "Choose the home type"
+          },
+          {
+           "deliverables": [
+            "2–3 areas to visit",
+            "School options for both children"
+           ],
+           "due": "January",
+           "status": "todo",
+           "title": "Shortlist neighbourhoods and schools"
+          },
+          {
+           "deliverables": [
+            "Signed lease",
+            "Registration applications submitted"
+           ],
+           "due": "February",
+           "status": "todo",
+           "title": "Secure housing and school places"
+          },
+          {
+           "deliverables": [
+            "Keys collected",
+            "Children enrolled and starting school"
+           ],
+           "due": "March",
+           "status": "todo",
+           "title": "Move and settle in"
+          }
+         ]
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "id": "flat_centre",
+           "summary": "I will plan a compact central search, with school options close to home and a short commute.",
+           "title": "A flat in the centre"
+          },
+          {
+           "id": "house_edge",
+           "summary": "I will plan for more space, longer school commutes and a search along the outer districts.",
+           "title": "A house at the edge of the city"
+          },
+          {
+           "id": "rental_school",
+           "summary": "I will start from schools with places for both children, then search for rentals within walking distance.",
+           "title": "A rental near a school"
+          }
+         ],
+         "question": "What kind of home should we look for in Berlin?",
+         "recommended": "rental_school",
+         "why": "With two children, a school place is the hardest thing to arrange and the one that fixes your daily routine; a rental keeps the first year flexible while you learn the city."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "> **Info: Home type first**\n>\n> The kind of home you choose sets the school district, the commute and how early you need to start searching. Pick one and I will build the rest of the March plan around it.\n\n1. **Choose the home type** (due This week, in progress)\n   - One option picked on the canvas\n2. **Shortlist neighbourhoods and schools** (due January, to do)\n   - 2–3 areas to visit\n   - School options for both children\n3. **Secure housing and school places** (due February, to do)\n   - Signed lease\n   - Registration applications submitted\n4. **Move and settle in** (due March, to do)\n   - Keys collected\n   - Children enrolled and starting school\n\n**What kind of home should we look for in Berlin?**\n\n- **A flat in the centre**: I will plan a compact central search, with school options close to home and a short commute.\n- **A house at the edge of the city**: I will plan for more space, longer school commutes and a search along the outer districts.\n- **A rental near a school** (recommended): I will start from schools with places for both children, then search for rentals within walking distance.\n\nRecommended: **A rental near a school**. With two children, a school place is the hardest thing to arrange and the one that fixes your daily routine; a rental keeps the first year flexible while you learn the city.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ],
+  "b48798e4-b56f-4b87-84bb-c50704806723": [
+   {
+    "answer": {
+     "blocks": [
+      {
+       "component": "Callout",
+       "text": "Because you want a furnished flat for the first three months, the plan now starts with a ready-to-live-in rental from March to May, and the search for your long-term home happens on the ground, with viewings from April and a lease from June.",
+       "title": "Furnished first, then look around",
+       "tone": "info"
+      },
+      {
+       "component": "Milestones",
+       "items": [
+        {
+         "deliverables": [
+          "Shortlist of furnished 3-month rentals",
+          "Lease signed, ideally with a landlord confirmation you can register with"
+         ],
+         "due": "January",
+         "status": "doing",
+         "title": "Find a furnished flat, March to May"
+        },
+        {
+         "deliverables": [
+          "Movers booked",
+          "What ships to Berlin and what stays in storage decided"
+         ],
+         "due": "February",
+         "title": "Plan the move"
+        },
+        {
+         "deliverables": [
+          "Keys collected",
+          "Berlin registration (Anmeldung) done",
+          "School visits started in 2–3 districts"
+         ],
+         "due": "March",
+         "title": "Arrive and register"
+        },
+        {
+         "deliverables": [
+          "Viewings in the shortlisted districts",
+          "Schools seen with both children in mind",
+          "Long-term area chosen"
+         ],
+         "due": "April",
+         "title": "Look around on the ground"
+        },
+        {
+         "deliverables": [
+          "Lease signed from June",
+          "School places requested for the chosen address"
+         ],
+         "due": "May",
+         "title": "Sign the long-term lease"
+        }
+       ]
+      },
+      {
+       "component": "Decision",
+       "options": [
+        {
+         "cons": [
+          "Tight for four people",
+          "Likely further from the centre"
+         ],
+         "id": "value",
+         "pros": [
+          "Keeps three months cheap",
+          "More flats available"
+         ],
+         "summary": "I will search outer districts and smaller 2–3 room flats. Expect to compromise on space or commute.",
+         "title": "Under €1,800 a month"
+        },
+        {
+         "cons": [
+          "Fewer listings than cheaper bands",
+          "You need to move fast when one appears"
+         ],
+         "id": "mid",
+         "pros": [
+          "Realistic for a furnished flat for four",
+          "Good access to most districts you might settle in"
+         ],
+         "summary": "I will search furnished 3-room flats inside the Ring first, and prepare for a shorter list.",
+         "title": "€1,800–2,800 a month"
+        },
+        {
+         "cons": [
+          "Costs the most",
+          "The premium is wasted if you leave after three months"
+         ],
+         "id": "high",
+         "pros": [
+          "Most choice and best locations",
+          "Easier to find a short 3-month term"
+         ],
+         "summary": "I will search central, larger furnished flats to widen the choice and shorten the search.",
+         "title": "Over €2,800 a month"
+        }
+       ],
+       "question": "What monthly budget should we set for the furnished three-month rental?",
+       "recommended": "mid",
+       "why": "Short-term furnished flats carry a big premium over unfurnished ones, and for four people a 3-room flat in that range is the realistic middle: enough choice inside the Ring without paying for space you will leave in three months."
+      }
+     ]
+    },
+    "answers": {},
+    "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+    "created_at": "2026-12-26T23:56:00.779411Z",
+    "fallback": false,
+    "id": "d9ba401d-d42c-4310-ae93-abe7c8a0620c",
+    "messages": [
+     {
+      "createSurface": {
+       "catalogId": "https://agentfellows.dev/canvas/catalogs/results/v2/catalog.json",
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     },
+     {
+      "updateComponents": {
+       "components": [
+        {
+         "children": [
+          "callout_1",
+          "milestones_1",
+          "decision_1"
+         ],
+         "component": "Section",
+         "id": "root",
+         "title": ""
+        },
+        {
+         "component": "Callout",
+         "id": "callout_1",
+         "text": "Because you want a furnished flat for the first three months, the plan now starts with a ready-to-live-in rental from March to May, and the search for your long-term home happens on the ground, with viewings from April and a lease from June.",
+         "title": "Furnished first, then look around",
+         "tone": "info"
+        },
+        {
+         "component": "Milestones",
+         "id": "milestones_1",
+         "items": [
+          {
+           "deliverables": [
+            "Shortlist of furnished 3-month rentals",
+            "Lease signed, ideally with a landlord confirmation you can register with"
+           ],
+           "due": "January",
+           "status": "doing",
+           "title": "Find a furnished flat, March to May"
+          },
+          {
+           "deliverables": [
+            "Movers booked",
+            "What ships to Berlin and what stays in storage decided"
+           ],
+           "due": "February",
+           "title": "Plan the move"
+          },
+          {
+           "deliverables": [
+            "Keys collected",
+            "Berlin registration (Anmeldung) done",
+            "School visits started in 2–3 districts"
+           ],
+           "due": "March",
+           "title": "Arrive and register"
+          },
+          {
+           "deliverables": [
+            "Viewings in the shortlisted districts",
+            "Schools seen with both children in mind",
+            "Long-term area chosen"
+           ],
+           "due": "April",
+           "title": "Look around on the ground"
+          },
+          {
+           "deliverables": [
+            "Lease signed from June",
+            "School places requested for the chosen address"
+           ],
+           "due": "May",
+           "title": "Sign the long-term lease"
+          }
+         ]
+        },
+        {
+         "component": "Decision",
+         "id": "decision_1",
+         "options": [
+          {
+           "cons": [
+            "Tight for four people",
+            "Likely further from the centre"
+           ],
+           "id": "value",
+           "pros": [
+            "Keeps three months cheap",
+            "More flats available"
+           ],
+           "summary": "I will search outer districts and smaller 2–3 room flats. Expect to compromise on space or commute.",
+           "title": "Under €1,800 a month"
+          },
+          {
+           "cons": [
+            "Fewer listings than cheaper bands",
+            "You need to move fast when one appears"
+           ],
+           "id": "mid",
+           "pros": [
+            "Realistic for a furnished flat for four",
+            "Good access to most districts you might settle in"
+           ],
+           "summary": "I will search furnished 3-room flats inside the Ring first, and prepare for a shorter list.",
+           "title": "€1,800–2,800 a month"
+          },
+          {
+           "cons": [
+            "Costs the most",
+            "The premium is wasted if you leave after three months"
+           ],
+           "id": "high",
+           "pros": [
+            "Most choice and best locations",
+            "Easier to find a short 3-month term"
+           ],
+           "summary": "I will search central, larger furnished flats to widen the choice and shorten the search.",
+           "title": "Over €2,800 a month"
+          }
+         ],
+         "question": "What monthly budget should we set for the furnished three-month rental?",
+         "recommended": "mid",
+         "why": "Short-term furnished flats carry a big premium over unfurnished ones, and for four people a 3-room flat in that range is the realistic middle: enough choice inside the Ring without paying for space you will leave in three months."
+        }
+       ],
+       "surfaceId": "canvas_1"
+      },
+      "version": "v1.0"
+     }
+    ],
+    "n": 1,
+    "outside": false,
+    "surfaceId": "canvas_1",
+    "text": "> **Info: Furnished first, then look around**\n>\n> Because you want a furnished flat for the first three months, the plan now starts with a ready-to-live-in rental from March to May, and the search for your long-term home happens on the ground, with viewings from April and a lease from June.\n\n1. **Find a furnished flat, March to May** (due January, in progress)\n   - Shortlist of furnished 3-month rentals\n   - Lease signed, ideally with a landlord confirmation you can register with\n2. **Plan the move** (due February, to do)\n   - Movers booked\n   - What ships to Berlin and what stays in storage decided\n3. **Arrive and register** (due March, to do)\n   - Keys collected\n   - Berlin registration (Anmeldung) done\n   - School visits started in 2–3 districts\n4. **Look around on the ground** (due April, to do)\n   - Viewings in the shortlisted districts\n   - Schools seen with both children in mind\n   - Long-term area chosen\n5. **Sign the long-term lease** (due May, to do)\n   - Lease signed from June\n   - School places requested for the chosen address\n\n**What monthly budget should we set for the furnished three-month rental?**\n\n- **Under €1,800 a month**: I will search outer districts and smaller 2–3 room flats. Expect to compromise on space or commute.\n  - Pros: Keeps three months cheap; More flats available\n  - Cons: Tight for four people; Likely further from the centre\n- **€1,800–2,800 a month** (recommended): I will search furnished 3-room flats inside the Ring first, and prepare for a shorter list.\n  - Pros: Realistic for a furnished flat for four; Good access to most districts you might settle in\n  - Cons: Fewer listings than cheaper bands; You need to move fast when one appears\n- **Over €2,800 a month**: I will search central, larger furnished flats to widen the choice and shorten the search.\n  - Pros: Most choice and best locations; Easier to find a short 3-month term\n  - Cons: Costs the most; The premium is wasted if you leave after three months\n\nRecommended: **€1,800–2,800 a month**. Short-term furnished flats carry a big premium over unfurnished ones, and for four people a 3-room flat in that range is the realistic middle: enough choice inside the Ring without paying for space you will leave in three months.\n\nChoose one option, or none of these. A short note may go with the answer."
+   }
+  ]
+ },
+ "wakes": {
+  "b48798e4-b56f-4b87-84bb-c50704806723": {
+   "task": "You asked: What kind of home should we look for in Berlin? The person chose none of your options. Their note: \"None of these: we want to rent a furnished flat for the first three months and look around.\"",
+   "outcome": "done",
+   "answer": "The plan now starts with a furnished flat for March to May, with the search for your long-term home done on the ground from April. The updated milestones and the budget question for the furnished rental are on the canvas."
+  }
+ },
+ "first": "79cd789f-fce5-4dd2-9010-f7d10a49c993",
+ "answer": {
+  "status": 200,
+  "body": {
+   "answer": {
+    "choice": null,
+    "declined": true,
+    "note": "None of these: we want to rent a furnished flat for the first three months and look around."
+   },
+   "status": "answered",
+   "woken": true
+  },
+  "text": "{\"answer\":{\"choice\":null,\"declined\":true,\"note\":\"None of these: we want to rent a furnished flat for the first three months and look around.\"},\"status\":\"answered\",\"woken\":true}"
+ },
+ "next": "b48798e4-b56f-4b87-84bb-c50704806723"
+}
