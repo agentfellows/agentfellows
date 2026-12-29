@@ -1024,6 +1024,13 @@ pub struct Copied {
     pub turn_end: Option<Value>,
 }
 
+/// Why a run on the `claude-code` harness fails where Claude Code was never
+/// installed.
+const NO_CLAUDE_CODE: &str = "Claude Code is not installed where this agent's sandbox runs. \
+    A server installs it only when asked: set FELLA_CLAUDE_CODE=on with Docker Compose, \
+    sandbox.claudeCode=true with Helm, or FELLA_HOST_CLAUDE_CODE=on for hosts on demand, \
+    then start it again. On a laptop, run `make image` in your agent-workspace folder.";
+
 /// What a session's outcome means for its run.
 pub fn outcome_of(session_outcome: &str, error: &str) -> (&'static str, String) {
     match session_outcome {
@@ -1040,6 +1047,11 @@ pub fn outcome_of(session_outcome: &str, error: &str) -> (&'static str, String) 
             "the run reached its time limit".into(),
         ),
         other if error.is_empty() => (runs::outcome::FAILED, format!("the session ended: {other}")),
+        // No published image holds Claude Code, so Docker looks for one nobody
+        // made and answers "pull access denied", which misleads.
+        _ if error.contains("Unable to find image 'agent-workspace/claude-code:latest'") => {
+            (runs::outcome::FAILED, NO_CLAUDE_CODE.into())
+        }
         other => (
             runs::outcome::FAILED,
             format!("the session ended: {other}: {error}"),
@@ -1409,6 +1421,25 @@ mod tests {
             (o, why.as_str()),
             ("failed", "the session ended: failed: the harness crashed")
         );
+    }
+
+    #[test]
+    fn a_missing_claude_code_says_how_to_turn_it_on() {
+        // Docker's words, as a server with Claude Code off gave them.
+        let docker = |name: &str| {
+            format!(
+                "error: docker run: exit status 125: Unable to find image \
+                 'agent-workspace/{name}:latest' locally\ndocker: Error response from daemon: \
+                 pull access denied for agent-workspace/{name}, repository does not exist"
+            )
+        };
+        let (o, why) = outcome_of("error", &docker("claude-code"));
+        assert_eq!(o, "failed");
+        assert!(why.contains("FELLA_CLAUDE_CODE=on"), "{why}");
+        assert!(!why.contains("pull access denied"), "{why}");
+        // Another harness's image is published: Docker's reason is the one to read.
+        let (_, why) = outcome_of("error", &docker("pi"));
+        assert!(why.contains("pull access denied"), "{why}");
     }
 
     #[test]

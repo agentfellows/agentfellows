@@ -4,6 +4,10 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Fixed
+
+- **A run on `claude-code` says when Claude Code is not installed:** where nobody turned it on, the run failed with Docker's "pull access denied". Its reason now says that Claude Code is not installed there, and which setting installs it.
+
 ## 0.6.0
 
 A server now starts with the four open-source coding harnesses ready, and installs Claude Code only when you ask for it. Fresh server installs work again with this release.
