@@ -36,7 +36,7 @@ AgentFellows 是一个开源后端，服务于运行 AI 智能体的应用。你
 
 ![智能体如何运行：你的应用调用 SDK，服务器在不含任何密钥的沙箱中运行智能体的 harness，broker 在请求发出时加上模型的密钥](docs/assets/how-it-runs.png)
 
-- **原生 harness。** 智能体运行在 Claude Code、OpenCode、Kodelet 或 pi 中，并使用 harness 自带的工具和技能。
+- **原生 harness。** 智能体运行在 OpenCode、pi、Kodelet 或 goose 中，并使用 harness 自带的工具和技能。自行安装后，也可以使用 Claude Code。
 - **任意模型。** Anthropic 的模型、任何兼容的 API、通过 Ollama 运行的开放模型，以及 Mac 上的 Apple 端侧模型。
 - **沙箱内无密钥。** 真实密钥绝不会进入沙箱。网关只在调用发出时加上密钥。
 - **通行密钥审批。** 需要审批的调用会一直等待，直到有人用通行密钥（passkey）签名。
