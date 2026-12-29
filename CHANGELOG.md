@@ -4,6 +4,10 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+## 0.6.0
+
+A server now starts with the four open-source coding harnesses ready, and installs Claude Code only when you ask for it. Fresh server installs work again with this release.
+
 ### Changed
 
 - **No published image holds Claude Code any more, and a server installs it only when you ask.** Claude Code is Anthropic's own program and is not open source. The release publishes `sandbox-claude-code-base` in place of `sandbox-claude-code`, and a system starts with the `opencode`, `pi`, `kodelet` and `goose` harnesses ready. To use the `claude-code` harness, set `FELLA_CLAUDE_CODE=on` in the Compose `.env`, `sandbox.claudeCode=true` in the Helm chart, or `FELLA_HOST_CLAUDE_CODE=on` for rented sandbox hosts. The start then installs one fixed version of Claude Code from npm, so that machine needs to reach `registry.npmjs.org`; one that can't still starts with the other harnesses ready, and says that Claude Code's image could not be made. You can also name an image of your own `agent-workspace/claude-code:latest`. **If you run agents on `claude-code`, turn the setting on when you update.** A laptop with `fella init` is unchanged. Earlier releases can no longer be installed fresh, because `sandbox-claude-code` is no longer published: a system that is already running keeps working. If your agents work for people outside your organization, Anthropic's [legal page](https://code.claude.com/docs/en/legal-and-compliance) says what it asks of you.
