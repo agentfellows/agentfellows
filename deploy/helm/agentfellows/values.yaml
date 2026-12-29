@@ -62,8 +62,9 @@ sandbox:
   # The sandbox host's resources, when apart.
   resources: {}
   dindImage: docker:28-dind
-  # Pull the agents' images when the Pod starts. Without them only agents
-  # that talk run: those with the talk harness.
+  # Pull the agents' images when the Pod starts, and install Claude Code
+  # from npm into its image. Without them only agents that talk run: those
+  # with the talk harness.
   pullImages: true
 
 # The bundled command judge (RFC 0066): a model on the cluster's own

@@ -39,11 +39,21 @@ services:
       - |
         # An image already here, loaded by hand or built, is not pulled.
         have() { docker image inspect "$$1" >/dev/null 2>&1 || docker pull -q "$$1"; }
-        for name in claude-code opencode pi kodelet goose; do
+        for name in opencode pi kodelet goose; do
           have "$$FROM/sandbox-$$name:$$VERSION"
           docker tag "$$FROM/sandbox-$$name:$$VERSION" "agent-workspace/$$name:latest"
         done
         have "$$FROM/sandbox-edge:$$VERSION"
+        # Claude Code is Anthropic's, and no image of ours holds it. Its
+        # image is finished here, once for each release: the base carries
+        # the recipe, which installs Claude Code from npm.
+        if ! docker image inspect "agent-workspace/claude-code:fella-$$VERSION" >/dev/null 2>&1; then
+          base="$$FROM/sandbox-claude-code-base:$$VERSION"
+          have "$$base"
+          docker run --rm --entrypoint cat "$$base" /usr/share/agentfellows/claude-code.Dockerfile \
+            | docker build -q --build-arg "BASE=$$base" -t "agent-workspace/claude-code:fella-$$VERSION" -
+        fi
+        docker tag "agent-workspace/claude-code:fella-$$VERSION" agent-workspace/claude-code:latest
 
   # Runs each agent in a sandbox of its own. The socket gives it the host's
   # Docker, and nothing else here gets it. Its data has the same path inside

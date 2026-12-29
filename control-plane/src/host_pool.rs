@@ -358,6 +358,8 @@ impl HostPool {
     /// relay with. No model key: that stays with the server's broker.
     /// For private images it signs in to the registry, pulls every image,
     /// then signs out and removes the token, before agent-workspace starts.
+    /// No image of ours holds Claude Code, which is Anthropic's: the host
+    /// finishes that image itself, from npm, with the recipe its base carries.
     pub fn user_data(&self, cert: &str, key: &str, url: &str) -> String {
         let c = &self.config;
         let indent = |s: &str| {
@@ -404,7 +406,9 @@ write_files:
   - apt-get update -q && apt-get install -yq runsc
   - runsc install && systemctl restart docker
   - mkdir -p /var/lib/agentfellows/aw && chown 1000:1000 /var/lib/agentfellows/aw && chgrp 1000 /etc/agentfellows/tls.key
-{sign_in}  - for name in claude-code opencode pi kodelet goose; do docker pull -q {registry}/sandbox-$name:{version} && docker tag {registry}/sandbox-$name:{version} agent-workspace/$name:latest; done
+{sign_in}  - for name in opencode pi kodelet goose; do docker pull -q {registry}/sandbox-$name:{version} && docker tag {registry}/sandbox-$name:{version} agent-workspace/$name:latest; done
+  - docker pull -q {registry}/sandbox-claude-code-base:{version}
+  - docker run --rm --entrypoint cat {registry}/sandbox-claude-code-base:{version} /usr/share/agentfellows/claude-code.Dockerfile | docker build -q --build-arg BASE={registry}/sandbox-claude-code-base:{version} -t agent-workspace/claude-code:latest -
   - docker pull -q {registry}/sandbox-edge:{version}
   - docker pull -q {registry}/aw:{version}
 {sign_out}  - docker run -d --restart unless-stopped --name agent-workspace --network host --user 1000:1000 --group-add $(stat -c %g /var/run/docker.sock) --env-file /etc/agentfellows/aw.env -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/agentfellows/aw:/var/lib/agentfellows/aw -v /etc/agentfellows:/etc/agentfellows:ro {registry}/aw:{version} serve --addr 0.0.0.0:{port} --docker-runtime runsc --tls-cert /etc/agentfellows/tls.crt --tls-key /etc/agentfellows/tls.key --upstream {relay_url}
@@ -854,6 +858,14 @@ mod tests {
             at("docker login ghcr.io -u someone") < at("docker pull -q ghcr.io/agentfellows/aw:")
         );
         assert!(at("docker pull -q ghcr.io/agentfellows/aw:") < at("docker logout ghcr.io"));
+        // Claude Code's image is finished on the host, from its base, while
+        // the host is still signed in.
+        assert!(
+            at("docker pull -q ghcr.io/agentfellows/sandbox-claude-code-base:")
+                < at("-t agent-workspace/claude-code:latest -")
+        );
+        assert!(at("-t agent-workspace/claude-code:latest -") < at("docker logout ghcr.io"));
+        assert!(!data.contains("sandbox-claude-code:"), "{data}");
         assert!(at("rm -f /etc/agentfellows/registry-token") < at("docker run -d"));
         assert!(data.contains("content: ghp_pull"));
         let half = Config::from(|n| match n {

@@ -10,9 +10,14 @@ These are the ways to run a whole system somewhere other than a laptop ([RFC 000
 | `ghcr.io/agentfellows/aw` | agent-workspace's `aw` and the Docker client | root, since it drives the host's Docker |
 | `ghcr.io/agentfellows/fella-judge` | llama.cpp's server and a start script that fetches the command judge's model, Qwen3.5 9B, into `/models` the first time and checks its SHA-256 (RFC 0066). Optional: `--profile judge` | A user of its own, in `/models` |
 | `ghcr.io/agentfellows/sandbox-edge` | The edge: a sandbox's only way out | Its own user, with nothing else |
-| `ghcr.io/agentfellows/sandbox-<agent>` | One agent, for `claude-code`, `opencode`, `pi`, `kodelet` and `goose`, with `aw-tool` | The agent's user |
+| `ghcr.io/agentfellows/sandbox-<agent>` | One agent, for `opencode`, `pi`, `kodelet` and `goose`, with `aw-tool` | The agent's user |
+| `ghcr.io/agentfellows/sandbox-claude-code-base` | What Claude Code's image needs, without Claude Code, and the recipe that adds it | The agent's user |
 
-Each release pushes all of them, for `linux/amd64` and `linux/arm64`, tagged with its version. The sandbox images are agent-workspace's, built from the commit the release's `aw` is, until agent-workspace publishes its own. The command you give the image chooses the program: `fella-server serve` (the default), `fella-broker serve`, `fella-server migrate`.
+Each release pushes all of them, for `linux/amd64` and `linux/arm64`, tagged with its version. The sandbox images are agent-workspace's, built from the commit the release's `aw` is, until agent-workspace publishes its own.
+
+Claude Code is Anthropic's own program and is not open source, so no image here holds it. Each machine that runs agents finishes that image when it starts: it pulls `sandbox-claude-code-base` and runs the recipe inside it, which installs one fixed version of Claude Code from npm. The machine needs to reach `registry.npmjs.org` for that. Compose does it once for each release and keeps the result as `agent-workspace/claude-code:fella-<version>`, so a machine without that access can be given the image by hand. Anthropic's [legal page](https://code.claude.com/docs/en/legal-and-compliance) says what it asks of anyone who runs Claude Code for other people.
+
+The command you give the image chooses the program: `fella-server serve` (the default), `fella-broker serve`, `fella-server migrate`.
 
 To build them on Linux, run these from a checkout that sits beside a checkout of agent-workspace:
 
@@ -71,7 +76,7 @@ The server answers on the Service `af`, port 7080. Serve it at `origin`, with TL
 | `model.url`, `model.key` | The model provider agent-workspace calls, and its key; or `model.existingSecret` |
 | `model.prices` | Prices of models agent-workspace doesn't know, such as a local model's 0 |
 | `postgres.bundled` | A Postgres in the release, for a trial. For data you keep, set it to `false` and give `postgres.host` and `postgres.existingSecret` |
-| `sandbox.pullImages` | Pull the agents' images at start. Without them, only agents with the `talk` harness run |
+| `sandbox.pullImages` | Pull the agents' images at start, and install Claude Code from npm into its image. Without them, only agents with the `talk` harness run |
 | `judge.enabled` | The bundled command judge, at the Service `af-judge` port 8080: its first start fetches the model, 5.7 GB, into a volume of its own. `judge.resources` sets its processors and memory, `judge.model` another model |
 | `storage.size`, `storage.storageClass` | The volume for the server's and agent-workspace's data |
 
