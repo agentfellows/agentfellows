@@ -20,7 +20,7 @@ kubectl rollout status deployment/af
 kubectl exec deployment/af -c server -- cat /data/key   # the project's API key
 ```
 
-The first start pulls the agents' images, about 4 GB, so it takes a few minutes. Claude Code is Anthropic's own program, so our images leave it out: the same start installs it from npm into its image, and the machine needs to reach `registry.npmjs.org` for that.
+The first start pulls the agents' images, about 4 GB, so it takes a few minutes. Claude Code is Anthropic's own program, so our images leave it out: the same start installs it from npm into its image, and the machine needs to reach `registry.npmjs.org` for that. A machine that can't reach it still starts with the other agents ready, and its start says that Claude Code is missing.
 
 The server answers on the Service `af`, port 7080. Please serve it at `origin`, with TLS, through your Ingress or proxy. People's passkeys belong to that address, so it needs to be the one they use.
 

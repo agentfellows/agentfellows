@@ -74,7 +74,7 @@ docker compose exec ollama ollama pull qwen3:1.7b   # with Ollama
 docker compose exec -T server cat /data/key         # the project's API key
 ```
 
-The first start pulls the agents' images, about 4 GB. Claude Code is Anthropic's own program, so our images leave it out: the same start installs it from npm into its image, and the machine needs to reach `registry.npmjs.org` for that.
+The first start pulls the agents' images, about 4 GB. Claude Code is Anthropic's own program, so our images leave it out: the same start installs it from npm into its image, and the machine needs to reach `registry.npmjs.org` for that. A machine that can't reach it still starts with the other agents ready, and its start says that Claude Code is missing.
 
 Next, invite yourself to the [console](console.md):
 
