@@ -61,6 +61,18 @@ The harness is the program that drives the model. It decides whether the agent w
 
 The sandboxed harnesses need images. You build them once, in your `agent-workspace` folder, with `make image`.
 
+On a server, the release's images are pulled for you when it starts, for every harness but `claude-code`. Claude Code is Anthropic's own program and is not open source, so we publish no image that holds it. To use the `claude-code` harness on a server, turn it on where your sandboxes run:
+
+| Where | Setting |
+|---|---|
+| [Docker Compose](server.md) | `FELLA_CLAUDE_CODE=on` in `.env` |
+| [The Helm chart](kubernetes.md) | `sandbox.claudeCode=true` |
+| [Hosts on demand](sandbox-hosts.md#hosts-on-demand-on-hetzner-cloud) | `FELLA_HOST_CLAUDE_CODE=on` on the server |
+
+The start then installs one fixed version of Claude Code from npm, so that machine needs to reach `registry.npmjs.org`. If it can't, the other harnesses are still ready, and the start tells you that Claude Code is missing. You can also build an image of your own that holds Claude Code and name it `agent-workspace/claude-code:latest` on that machine.
+
+When your agents work for people outside your organization, please read Anthropic's [legal page](https://code.claude.com/docs/en/legal-and-compliance) first: it says what Anthropic asks of anyone who runs Claude Code for others.
+
 An agent in a sandbox can reach the hosts listed in its `hosts` setting, such as `github.com` or `*.example.com`, and no others.
 
 ## Choose what the harness can do

@@ -15,7 +15,12 @@ These are the ways to run a whole system somewhere other than a laptop ([RFC 000
 
 Each release pushes all of them, for `linux/amd64` and `linux/arm64`, tagged with its version. The sandbox images are agent-workspace's, built from the commit the release's `aw` is, until agent-workspace publishes its own.
 
-Claude Code is Anthropic's own program and is not open source, so no image here holds it. Each machine that runs agents finishes that image when it starts: it pulls `sandbox-claude-code-base` and runs the recipe inside it, which installs one fixed version of Claude Code from npm. The machine needs to reach `registry.npmjs.org` for that. When it can't, the start goes on: the other agents are ready, the start says that Claude Code's image could not be made, and only agents on the `claude-code` harness do not run. Compose does it once for each release and keeps the result as `agent-workspace/claude-code:fella-<version>`, so you can also build that image yourself and load it under this name. Anthropic's [legal page](https://code.claude.com/docs/en/legal-and-compliance) says what it asks of anyone who runs Claude Code for other people.
+Claude Code is Anthropic's own program and is not open source, so no image here holds it, and a system starts without it. Agents on `opencode`, `pi`, `kodelet` and `goose` need nothing more. For the `claude-code` harness there are two ways:
+
+- **Let the start install it.** Set `FELLA_CLAUDE_CODE=on` in `.env`, `sandbox.claudeCode=true` in the chart, or `FELLA_HOST_CLAUDE_CODE=on` on the server for its rented sandbox hosts. The machine that runs agents then pulls `sandbox-claude-code-base` and runs the recipe inside it, which installs one fixed version of Claude Code from npm, so it needs to reach `registry.npmjs.org`. When it can't, the start goes on with the other agents ready and says that Claude Code's image could not be made. Compose does this once for each release.
+- **Bring an image of your own.** Build one that holds Claude Code and name it `agent-workspace/claude-code:latest` on the machine that runs agents. `sandbox-claude-code-base` is a good place to start from: it holds everything else the harness needs, and its recipe is in `/usr/share/agentfellows/claude-code.Dockerfile`.
+
+Anthropic's [legal page](https://code.claude.com/docs/en/legal-and-compliance) says what it asks of anyone who runs Claude Code for other people.
 
 The command you give the image chooses the program: `fella-server serve` (the default), `fella-broker serve`, `fella-server migrate`.
 
@@ -46,6 +51,7 @@ The server listens at `127.0.0.1:7080`. Please put a proxy with TLS in front of 
 | `FELLA_MODEL_URL`, `FELLA_MODEL_KEY` | The model provider agent-workspace calls, and its key |
 | `FELLA_DATA` | Where agent-workspace keeps sessions, on the host |
 | `FELLA_VERSION` | The release to run |
+| `FELLA_CLAUDE_CODE` | `on` installs Claude Code from npm at start, for agents on the `claude-code` harness. `off` unless you set it |
 | `FELLA_SERVICES`, `FELLA_TOOLS_URL` | With sandbox hosts apart: the hosts the server may send its key to, and where their sessions reach the server |
 | `FELLA_AW_LISTEN` | Where agent-workspace answers, on loopback only: `127.0.0.1:7171` by default. A sandbox host elsewhere needs a proxy with TLS in front of it |
 
@@ -76,7 +82,8 @@ The server answers on the Service `af`, port 7080. Serve it at `origin`, with TL
 | `model.url`, `model.key` | The model provider agent-workspace calls, and its key; or `model.existingSecret` |
 | `model.prices` | Prices of models agent-workspace doesn't know, such as a local model's 0 |
 | `postgres.bundled` | A Postgres in the release, for a trial. For data you keep, set it to `false` and give `postgres.host` and `postgres.existingSecret` |
-| `sandbox.pullImages` | Pull the agents' images at start, and install Claude Code from npm into its image. Without them, only agents with the `talk` harness run |
+| `sandbox.pullImages` | Pull the agents' images at start. Without them, only agents with the `talk` harness run |
+| `sandbox.claudeCode` | `true` installs Claude Code from npm at start, for agents on the `claude-code` harness. `false` unless you set it |
 | `judge.enabled` | The bundled command judge, at the Service `af-judge` port 8080: its first start fetches the model, 5.7 GB, into a volume of its own. `judge.resources` sets its processors and memory, `judge.model` another model |
 | `storage.size`, `storage.storageClass` | The volume for the server's and agent-workspace's data |
 

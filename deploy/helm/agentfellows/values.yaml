@@ -62,10 +62,13 @@ sandbox:
   # The sandbox host's resources, when apart.
   resources: {}
   dindImage: docker:28-dind
-  # Pull the agents' images when the Pod starts, and install Claude Code
-  # from npm into its image. Without them only agents that talk run: those
-  # with the talk harness.
+  # Pull the agents' images when the Pod starts. Without them only agents
+  # that talk run: those with the talk harness.
   pullImages: true
+  # Claude Code is Anthropic's own program, and no image here holds it.
+  # With true, the Pod's start installs it from npm into its image, for
+  # agents on the claude-code harness.
+  claudeCode: false
 
 # The bundled command judge (RFC 0066): a model on the cluster's own
 # processors that judges the commands a project's rules leave to a judge.

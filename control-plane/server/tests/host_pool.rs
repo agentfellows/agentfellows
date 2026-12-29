@@ -239,6 +239,7 @@ async fn a_pool_starts_a_host_when_runs_wait_and_deletes_it_idle() {
         registry: "registry.test".into(),
         version: "1.2.3".into(),
         registry_login: None,
+        claude_code: false,
         relay_url: "https://fella.test/v1/model".into(),
     })
     .unwrap();
