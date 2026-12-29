@@ -137,6 +137,17 @@ jobs:
           docker compose -f deploy/sandbox-host.yaml config --services | sort | tr '\n' ' ' | grep -qx 'agent-workspace sandbox-images '
           FELLA_SERVICES=FELLA_AW_KEY=https://sandbox-1.example.com FELLA_TOOLS_URL=https://agents.example.com/v1/tools \
             docker compose -f deploy/control-plane.yaml config | grep -q 'FELLA_TOOLS_URL: https://agents.example.com/v1/tools'
+      # A machine that cannot get Claude Code still starts, and says so:
+      # here its image and the base are gone, and the base is under a name
+      # no registry has.
+      - name: Without Claude Code the other agents are still made ready
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
+          docker rmi "agent-workspace/claude-code:fella-$v" "local/sandbox-claude-code-base:$v"
+          docker compose -f deploy/compose.yaml run --rm sandbox-images > "$RUNNER_TEMP/images.log" 2>&1 || { cat "$RUNNER_TEMP/images.log"; exit 1; }
+          cat "$RUNNER_TEMP/images.log"
+          grep -q "Claude Code's image could not be made" "$RUNNER_TEMP/images.log"
+          docker image inspect agent-workspace/opencode:latest >/dev/null
       - name: Show what each part said
         if: failure()
         run: docker compose -f deploy/compose.yaml --profile ollama logs --no-color
