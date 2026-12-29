@@ -95,7 +95,10 @@ jobs:
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
           docker run --rm --entrypoint /aw local/sandbox-edge:$v version
-          docker run --rm local/sandbox-claude-code:$v sh -c 'command -v claude && command -v aw-tool'
+          # Claude Code's image is built without Claude Code, with the
+          # recipe that adds it: the system's start below finishes it.
+          docker run --rm local/sandbox-claude-code-base:$v sh -c '! command -v claude && command -v aw-tool'
+          docker run --rm local/sandbox-claude-code-base:$v grep -q '^RUN npm install -g @anthropic-ai/claude-code@[0-9]' /usr/share/agentfellows/claude-code.Dockerfile
           docker run --rm local/sandbox-opencode:$v sh -c 'command -v opencode && command -v aw-tool'
           docker run --rm local/sandbox-pi:$v sh -c 'command -v pi && command -v aw-pi && command -v aw-tool'
           docker run --rm local/sandbox-kodelet:$v sh -c 'command -v kodelet && command -v aw-kodelet && command -v aw-tool'
@@ -119,6 +122,11 @@ jobs:
           docker compose -f deploy/compose.yaml --profile ollama up -d
           timeout 300 sh -c 'until curl -fs http://127.0.0.1:7080/v1/health; do sleep 2; done'
           docker compose -f deploy/compose.yaml exec -T ollama ollama pull qwen2.5:0.5b
+      # The start installed Claude Code from npm into its image, which runs
+      # as the agent's user like the others.
+      - name: Claude Code's image was finished here
+        run: |
+          docker run --rm agent-workspace/claude-code:latest sh -c 'command -v claude && command -v aw-tool && [ "$(id -un)" = node ]'
       # The control plane and a sandbox host on machines of their own
       # (RFC 0062): each file stands alone, with the settings it needs.
       - name: The control plane and a sandbox host apart

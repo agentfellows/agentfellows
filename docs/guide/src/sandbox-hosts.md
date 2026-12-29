@@ -178,7 +178,7 @@ On [Hetzner Cloud](https://www.hetzner.com/cloud), the server can start sandbox 
    | `FELLA_HETZNER_TOKEN` | The project's API token | None: no pool |
    | `FELLA_HOST_VERSION` | The release of the agent-workspace images each host runs | Required |
    | `FELLA_TOOLS_URL` | The server's `https://` address the hosts reach, ending `/v1/tools`. The hosts call the model at `/v1/model` beside it | Required |
-   | `FELLA_HOST_REGISTRY` | Where the images are | `ghcr.io/agentfellows` |
+   | `FELLA_HOST_REGISTRY` | Where the images are. Each host also installs Claude Code from npm, which our images leave out | `ghcr.io/agentfellows` |
    | `FELLA_HOST_REGISTRY_USER`, `FELLA_HOST_REGISTRY_TOKEN` | For private images: a user and a token that can only read them, such as a GitHub token with `read:packages` alone. Each host signs in, pulls the images, then signs out and removes the token | None: public images |
    | `FELLA_HETZNER_TYPE`, `FELLA_HETZNER_LOCATION` | The server type and location. A type isn't offered everywhere, and may be sold out for a while: the Health page says so, and the pool tries again. `cx23` or `cx33` costs less, where offered | `cpx32`, `fsn1` |
    | `FELLA_HETZNER_SSH_KEYS` | Names of SSH keys in the Hetzner project, separated by commas, put on each host so you can look inside one that doesn't answer: its startup log is `/var/log/cloud-init-output.log`. Without a key, Hetzner mails the project's owner a root password for each host | None |
