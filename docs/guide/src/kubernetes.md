@@ -20,7 +20,7 @@ kubectl rollout status deployment/af
 kubectl exec deployment/af -c server -- cat /data/key   # the project's API key
 ```
 
-The first start pulls the agents' images, about 4 GB, so it takes a few minutes. Claude Code is Anthropic's own program, so our images leave it out: the same start installs it from npm into its image, and the machine needs to reach `registry.npmjs.org` for that. A machine that can't reach it still starts with the other agents ready, and its start says that Claude Code is missing.
+The first start pulls the agents' images, about 4 GB, so it takes a few minutes. Claude Code is Anthropic's own program, so our images leave it out. To use the `claude-code` harness, add `--set sandbox.claudeCode=true`: the start then installs Claude Code from npm, and the cluster needs to reach `registry.npmjs.org` for that. [Choose a harness](agents.md#choose-a-harness) says more.
 
 The server answers on the Service `af`, port 7080. Please serve it at `origin`, with TLS, through your Ingress or proxy. People's passkeys belong to that address, so it needs to be the one they use.
 
@@ -32,7 +32,8 @@ The server answers on the Service `af`, port 7080. Please serve it at `origin`, 
 | `model.url`, `model.key` | The model provider Agent Workspace calls, and its key. You can use `model.existingSecret` instead, a Secret that holds the key under `model-key` |
 | `model.prices` | Prices for models Agent Workspace doesn't know, such as 0 for a local model |
 | `postgres.bundled` | A Postgres inside the release, handy for a trial. For data you want to keep, set it to `false` and give `postgres.host` and `postgres.existingSecret` |
-| `sandbox.pullImages` | Pull the agents' images at start, and install Claude Code from npm into its image. Without the images, only talk agents run |
+| `sandbox.pullImages` | Pull the agents' images at start. Without the images, only talk agents run |
+| `sandbox.claudeCode` | `true` installs Claude Code from npm at start, for agents on the `claude-code` harness. It is `false` unless you set it |
 | `sandbox.apart` | Run Agent Workspace and its Docker in a Deployment of their own, a [sandbox host](sandbox-hosts.md#on-kubernetes), reached over HTTPS with a certificate the chart makes. `sandbox.resources` sets its processors and memory |
 | `judge.enabled` | Run the [bundled command judge](command-rules.md#run-the-bundled-judge) in the cluster, at the Service `af-judge`, port 8080. Its first start fetches the model, 5.7 GB, into a volume of its own, which `helm uninstall` keeps. It asks for 2 processors and 7 GB of memory, and `judge.resources` changes that |
 | `storage.size`, `storage.storageClass` | The volume for the system's data |

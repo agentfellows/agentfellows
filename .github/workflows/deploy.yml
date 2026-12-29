@@ -113,7 +113,8 @@ jobs:
           sed -i \
             -e "s|^FELLA_ORIGIN=.*|FELLA_ORIGIN=http://localhost:7080|" \
             -e "s|^FELLA_MODEL_URL=.*|FELLA_MODEL_URL=http://127.0.0.1:11434|" \
-            -e "s|^FELLA_MODEL_KEY=.*|FELLA_MODEL_KEY=ollama|" deploy/.env
+            -e "s|^FELLA_MODEL_KEY=.*|FELLA_MODEL_KEY=ollama|" \
+            -e "s|^FELLA_CLAUDE_CODE=.*|FELLA_CLAUDE_CODE=on|" deploy/.env
           echo "FELLA_REGISTRY=local" >> deploy/.env
           # A local model costs nothing.
           printf '[[model]]\nprefix = "qwen2.5"\ninput = 0\noutput = 0\ncache_read = 0\ncache_write_5m = 0\ncache_write_1h = 0\n' \
@@ -122,8 +123,9 @@ jobs:
           docker compose -f deploy/compose.yaml --profile ollama up -d
           timeout 300 sh -c 'until curl -fs http://127.0.0.1:7080/v1/health; do sleep 2; done'
           docker compose -f deploy/compose.yaml exec -T ollama ollama pull qwen2.5:0.5b
-      # The start installed Claude Code from npm into its image, which runs
-      # as the agent's user like the others.
+      # Asked to with FELLA_CLAUDE_CODE=on, the start installed Claude Code
+      # from npm into its image, which runs as the agent's user like the
+      # others.
       - name: Claude Code's image was finished here
         run: |
           docker run --rm agent-workspace/claude-code:latest sh -c 'command -v claude && command -v aw-tool && [ "$(id -un)" = node ]'
@@ -147,6 +149,10 @@ jobs:
           docker compose -f deploy/compose.yaml run --rm sandbox-images > "$RUNNER_TEMP/images.log" 2>&1 || { cat "$RUNNER_TEMP/images.log"; exit 1; }
           cat "$RUNNER_TEMP/images.log"
           grep -q "Claude Code's image could not be made" "$RUNNER_TEMP/images.log"
+          # Left off, as it is unless asked for, the start does not try.
+          docker compose -f deploy/compose.yaml run --rm -e CLAUDE_CODE=off sandbox-images > "$RUNNER_TEMP/images.log" 2>&1 || { cat "$RUNNER_TEMP/images.log"; exit 1; }
+          # An if, since the shell's -e lets a command after ! fail quietly.
+          if grep "Claude Code" "$RUNNER_TEMP/images.log"; then exit 1; fi
           docker image inspect agent-workspace/opencode:latest >/dev/null
       - name: Show what each part said
         if: failure()
@@ -225,6 +231,16 @@ jobs:
           helm lint deploy/helm/agentfellows --set origin=http://localhost:7080 --set judge.enabled=true
           helm template af deploy/helm/agentfellows --set origin=http://localhost:7080 --set judge.enabled=true \
             --show-only templates/judge.yaml | kubectl apply --dry-run=server -f -
+      # Claude Code is installed only when asked for, in the server's Pod
+      # or in the sandbox host's.
+      - name: Check the start with and without Claude Code
+        run: |
+          start() { helm template af deploy/helm/agentfellows --set origin=http://localhost:7080 "$@"; }
+          # An if, since the shell's -e lets a command after ! fail quietly.
+          if start | grep claude-code; then exit 1; fi
+          start --set sandbox.claudeCode=true --show-only templates/server.yaml | grep -q 'sandbox-claude-code-base'
+          start --set sandbox.claudeCode=true --set sandbox.apart=true --show-only templates/sandbox-host.yaml | grep -q 'sandbox-claude-code-base'
+          helm lint deploy/helm/agentfellows --set origin=http://localhost:7080 --set sandbox.claudeCode=true --set sandbox.apart=true
       - name: Start the system
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)

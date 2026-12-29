@@ -59,6 +59,10 @@ FELLA_MODEL_KEY=${FELLA_MODEL_KEY:-}
 # The first project's name.
 FELLA_PROJECT=agents
 
+# Claude Code is Anthropic's own program, and no image here holds it. With
+# on, the start installs it from npm, for agents on the claude-code harness.
+FELLA_CLAUDE_CODE=off
+
 # Made here: change them only before the first start.
 FELLA_DATA=$data
 FELLA_UID=$uid

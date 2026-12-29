@@ -74,6 +74,9 @@ pub struct Config {
     /// The user and read-only token each host signs in to the registry
     /// with, for private images; none for public ones.
     pub registry_login: Option<(String, String)>,
+    /// Whether each host installs Claude Code from npm into its image. No
+    /// image of ours holds it, since it is Anthropic's: off unless asked for.
+    pub claude_code: bool,
     /// Where each host's agent-workspace calls the model: the server's
     /// relay, `/v1/model` beside `FELLA_TOOLS_URL`.
     pub relay_url: String,
@@ -151,6 +154,13 @@ impl Config {
                     return Err(Error::Invalid(
                         "set FELLA_HOST_REGISTRY_USER and FELLA_HOST_REGISTRY_TOKEN together, or neither".into(),
                     ));
+                }
+            },
+            claude_code: match var("FELLA_HOST_CLAUDE_CODE").as_deref().map(str::trim) {
+                Some("on") => true,
+                Some("off") | Some("") | None => false,
+                Some(_) => {
+                    return Err(Error::Invalid("FELLA_HOST_CLAUDE_CODE is on or off".into()));
                 }
             },
             relay_url: relay_url(&need("FELLA_TOOLS_URL")?)?,
@@ -358,8 +368,9 @@ impl HostPool {
     /// relay with. No model key: that stays with the server's broker.
     /// For private images it signs in to the registry, pulls every image,
     /// then signs out and removes the token, before agent-workspace starts.
-    /// No image of ours holds Claude Code, which is Anthropic's: the host
-    /// finishes that image itself, from npm, with the recipe its base carries.
+    /// No image of ours holds Claude Code, which is Anthropic's: when asked
+    /// to, the host finishes that image itself, from npm, with the recipe
+    /// its base carries.
     pub fn user_data(&self, cert: &str, key: &str, url: &str) -> String {
         let c = &self.config;
         let indent = |s: &str| {
@@ -380,6 +391,16 @@ impl HostPool {
                 format!("  - docker logout {host}; rm -f /etc/agentfellows/registry-token\n"),
             ),
             None => (String::new(), String::new(), String::new()),
+        };
+        // Claude Code's image: its base is pulled, then built on with the
+        // recipe inside it, which installs Claude Code from npm.
+        let claude_code = if c.claude_code {
+            let base = format!("{}/sandbox-claude-code-base:{}", c.registry, c.version);
+            format!(
+                "  - docker pull -q {base}\n  - docker run --rm --entrypoint cat {base} /usr/share/agentfellows/claude-code.Dockerfile | docker build -q --build-arg BASE={base} -t agent-workspace/claude-code:latest -\n"
+            )
+        } else {
+            String::new()
         };
         format!(
             r#"#cloud-config
@@ -407,9 +428,7 @@ write_files:
   - runsc install && systemctl restart docker
   - mkdir -p /var/lib/agentfellows/aw && chown 1000:1000 /var/lib/agentfellows/aw && chgrp 1000 /etc/agentfellows/tls.key
 {sign_in}  - for name in opencode pi kodelet goose; do docker pull -q {registry}/sandbox-$name:{version} && docker tag {registry}/sandbox-$name:{version} agent-workspace/$name:latest; done
-  - docker pull -q {registry}/sandbox-claude-code-base:{version}
-  - docker run --rm --entrypoint cat {registry}/sandbox-claude-code-base:{version} /usr/share/agentfellows/claude-code.Dockerfile | docker build -q --build-arg BASE={registry}/sandbox-claude-code-base:{version} -t agent-workspace/claude-code:latest -
-  - docker pull -q {registry}/sandbox-edge:{version}
+{claude_code}  - docker pull -q {registry}/sandbox-edge:{version}
   - docker pull -q {registry}/aw:{version}
 {sign_out}  - docker run -d --restart unless-stopped --name agent-workspace --network host --user 1000:1000 --group-add $(stat -c %g /var/run/docker.sock) --env-file /etc/agentfellows/aw.env -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/agentfellows/aw:/var/lib/agentfellows/aw -v /etc/agentfellows:/etc/agentfellows:ro {registry}/aw:{version} serve --addr 0.0.0.0:{port} --docker-runtime runsc --tls-cert /etc/agentfellows/tls.crt --tls-key /etc/agentfellows/tls.key --upstream {relay_url}
 "#,
@@ -419,6 +438,7 @@ write_files:
             relay_key = self.relay_key_for(url),
             registry = c.registry,
             version = c.version,
+            claude_code = claude_code,
             port = c.port,
             relay_url = c.relay_url,
         )
@@ -847,10 +867,14 @@ mod tests {
         for line in commands.lines().filter(|l| l.starts_with("  - ")) {
             assert!(!line.contains(": ") && !line.contains(" #"), "{line}");
         }
+        // Claude Code is installed only when asked for: a host never asks
+        // npm for anything otherwise.
+        assert!(!data.contains("claude-code"), "{data}");
         // Private images: signed in for the pulls, then signed out, the
         // token removed, before agent-workspace starts.
         let mut private = config(&dir);
         private.registry_login = Some(("someone".into(), "ghp_pull".into()));
+        private.claude_code = true;
         let private = HostPool::open(private).unwrap();
         let data = private.user_data(&cert, &key, url);
         let at = |s: &str| data.find(s).unwrap_or_else(|| panic!("{s}: {data}"));
@@ -866,6 +890,21 @@ mod tests {
         );
         assert!(at("-t agent-workspace/claude-code:latest -") < at("docker logout ghcr.io"));
         assert!(!data.contains("sandbox-claude-code:"), "{data}");
+        // The commands with Claude Code are still ones YAML reads as text.
+        let commands = &data[data.find("runcmd:").unwrap()..];
+        for line in commands.lines().filter(|l| l.starts_with("  - ")) {
+            assert!(!line.contains(": ") && !line.contains(" #"), "{line}");
+        }
+        let on = Config::from(|n| match n {
+            "FELLA_HOST_CLAUDE_CODE" => Some("on".into()),
+            _ => config(Path::new("/tmp")).pick(n),
+        });
+        assert!(on.unwrap().unwrap().claude_code);
+        let unclear = Config::from(|n| match n {
+            "FELLA_HOST_CLAUDE_CODE" => Some("yes".into()),
+            _ => config(Path::new("/tmp")).pick(n),
+        });
+        assert!(unclear.is_err(), "neither on nor off");
         assert!(at("rm -f /etc/agentfellows/registry-token") < at("docker run -d"));
         assert!(data.contains("content: ghp_pull"));
         let half = Config::from(|n| match n {

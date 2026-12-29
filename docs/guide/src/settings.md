@@ -80,6 +80,7 @@ When you set `FELLA_HETZNER_TOKEN`, the server starts [sandbox hosts on Hetzner 
 | `FELLA_HETZNER_TOKEN` | The Hetzner Cloud project's API token | None: no hosts on demand |
 | `FELLA_HOST_VERSION` | The release of the agent-workspace images each host runs | Required with a token |
 | `FELLA_HOST_REGISTRY` | Where the images are | `ghcr.io/agentfellows` |
+| `FELLA_HOST_CLAUDE_CODE` | `on` makes each host install Claude Code from npm, for agents on the `claude-code` harness | `off` |
 | `FELLA_HOST_REGISTRY_USER`, `FELLA_HOST_REGISTRY_TOKEN` | For private images: a user and a token that can only read them | None: public images |
 | `FELLA_HETZNER_TYPE` | The server type | `cpx32` |
 | `FELLA_HETZNER_LOCATION` | The location | `fsn1` |
