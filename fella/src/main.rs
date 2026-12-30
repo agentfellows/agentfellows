@@ -10,6 +10,7 @@ mod ask;
 mod begin;
 mod config;
 mod connectors;
+mod docker;
 mod init;
 mod launchd;
 mod logs;
@@ -37,7 +38,7 @@ usage: fella <command> [options]
 
 commands:
   init [DIR] make a new AgentFellows system in DIR, or in the folder you choose;
-             --model MODEL, --aw PATH
+             --model MODEL, --aw PATH; --local to run without Docker
   up         start the system now and at every login (macOS); --foreground to run here
   down       stop the system; it stays stopped until `fella up`
   restart    down, then up

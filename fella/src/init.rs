@@ -10,6 +10,8 @@ use std::net::TcpListener;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
+use crate::docker::{self, Database};
+
 /// The model an application is told to use, unless another is named: a
 /// small one that answers at once, rather than thinking first.
 const MODEL: &str = "qwen2.5:7b";
@@ -17,7 +19,7 @@ const MODEL: &str = "qwen2.5:7b";
 /// The database role of the server and the broker.
 const APP_ROLE: &str = "fella_app";
 
-const USAGE: &str = "usage: fella init [DIR] [--model MODEL] [--aw PATH]";
+const USAGE: &str = "usage: fella init [DIR] [--model MODEL] [--aw PATH] [--local]";
 
 /// The folder a new system goes in, inside the current one, unless another
 /// is named.
@@ -27,8 +29,10 @@ const FOLDER: &str = "my-desk";
 /// the systems fella runs on.
 const MAX_SOCKET: usize = 103;
 
-/// The programs the processes run, as absolute paths.
+/// The programs the processes run, as absolute paths, and where the
+/// database runs.
 struct Programs {
+    database: Database,
     server: PathBuf,
     broker: PathBuf,
     aw: PathBuf,
@@ -46,11 +50,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut dir: Option<&str> = None;
     let mut model = MODEL;
     let mut aw: Option<&str> = None;
+    let mut local = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--model" => model = it.next().ok_or("--model needs a name")?,
             "--aw" => aw = Some(it.next().ok_or("--aw needs a path")?),
+            "--local" => local = true,
             s if s.starts_with('-') || dir.is_some() => return Err(USAGE.into()),
             s => dir = Some(s),
         }
@@ -60,7 +66,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
         None => ask_folder()?,
     };
     let dir = std::path::absolute(dir).map_err(|e| e.to_string())?;
+    if dir.join("fella.toml").exists() {
+        return Err(format!("{} already has a system", dir.display()));
+    }
     let programs = Programs {
+        database: if local {
+            docker::local()?
+        } else {
+            docker::choose()?
+        },
         server: find("fella-server")?,
         broker: find("fella-broker")?,
         aw: match aw {
@@ -96,6 +110,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         folder: &folder,
         fella: &fella,
         model,
+        local: matches!(programs.database, Database::Local(_)),
         port: ports.server,
         foreground: !cfg!(target_os = "macos"),
     };
@@ -141,6 +156,8 @@ struct Welcome<'a> {
     dir: &'a str,
     /// The folder as `cd` takes it from here.
     folder: &'a str,
+    /// It runs without Docker.
+    local: bool,
     fella: &'a str,
     model: &'a str,
     port: u16,
@@ -262,10 +279,15 @@ impl Welcome<'_> {
                 self.model
             )
         };
+        let needs = if self.local {
+            "Runs without Docker. Coding agents need Docker; the others work.\n  Needs"
+        } else {
+            "Needs Docker running."
+        };
         out += &paint(
             GREY,
             &format!(
-                "\n  The console: http://localhost:{} once you have joined.\n  Your app: app.env in that folder has the address and key.\n  Needs Docker running. {model}\n  Docs: https://agentfellows.dev/docs, and to build with a coding agent,\n  https://agentfellows.dev/docs/coding-agents.html",
+                "\n  The console: http://localhost:{} once you have joined.\n  Your app: app.env in that folder has the address and key.\n  {needs} {model}\n  Docs: https://agentfellows.dev/docs, and to build with a coding agent,\n  https://agentfellows.dev/docs/coding-agents.html",
                 self.port
             ),
         );
@@ -396,10 +418,11 @@ cache_write_1h = 0
         ),
     )?;
     plain(&dir.join(".gitignore"), "*\n")?;
-    plain(
-        &dir.join("compose.yaml"),
-        &format!(
-            "# The system's Postgres, its data in a volume of its own.
+    if programs.database == Database::Docker {
+        plain(
+            &dir.join("compose.yaml"),
+            &format!(
+                "# The system's Postgres, its data in a volume of its own.
 name: fella-{name}-{own}
 services:
   postgres:
@@ -414,8 +437,9 @@ services:
 volumes:
   data:
 "
-        ),
-    )?;
+            ),
+        )?;
+    }
     // Last, so a folder with a system file is a whole system.
     plain(
         &dir.join("fella.toml"),
@@ -435,6 +459,10 @@ fn processes(name: &str, at: &str, programs: &Programs, ports: &Ports) -> String
         postgres,
         aw,
     } = ports;
+    let database = match &programs.database {
+        Database::Docker => in_docker(*postgres),
+        Database::Local(bin) => on_this_machine(bin, *postgres),
+    };
     format!(
         r#"# An AgentFellows system, made by `fella init`.
 name = "{name}"
@@ -455,28 +483,7 @@ FELLA_PLUGINS_DIR = "{at}/plugins"
 FELLA_PROGRAMS_NEVER = "{at}/env:{at}/key:{at}/aw"
 AW_HOME = "{at}/aw"
 
-# After a login, Docker may still be starting: this waits for it. The first
-# time, it fetches Postgres, which can take minutes.
-[[process]]
-name = "postgres"
-run = ["sh", "-c", "until docker info >/dev/null 2>&1; do sleep 2; done; exec docker compose up"]
-ready = "tcp://127.0.0.1:{postgres}"
-ready_timeout = 900
-
-# Docker opens the port before Postgres takes connections. The first time,
-# the server's and the broker's role is made, its password read inside the
-# container.
-[[process]]
-name = "database"
-run = ["docker", "compose", "exec", "-T", "postgres", "sh", "-ec", '''
-until pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done
-psql -U postgres -d fella -tAc "SELECT 1 FROM pg_roles WHERE rolname = '{APP_ROLE}'" | grep -q 1 ||
-  psql -q -U postgres -d fella -c "CREATE ROLE {APP_ROLE} LOGIN PASSWORD '$FELLA_APP_PASSWORD'"
-''']
-after = ["postgres"]
-once = true
-
-[[process]]
+{database}[[process]]
 name = "migrate"
 run = ["{server_bin}", "migrate"]
 env_files = ["env/migrate"]
@@ -514,6 +521,80 @@ run = ["{server_bin}", "serve"]
 env_files = ["env/server"]
 after = ["project", "broker", "agent-workspace"]
 ready = "http://127.0.0.1:{server}/v1/health"
+"#
+    )
+}
+
+/// The database in Docker: Postgres, then the role the server and the broker
+/// enter it with.
+fn in_docker(postgres: u16) -> String {
+    format!(
+        r#"# After a login, Docker may still be starting: this waits for it. The first
+# time, it fetches Postgres, which can take minutes.
+[[process]]
+name = "postgres"
+run = ["sh", "-c", "until docker info >/dev/null 2>&1; do sleep 2; done; exec docker compose up"]
+ready = "tcp://127.0.0.1:{postgres}"
+ready_timeout = 900
+
+# Docker opens the port before Postgres takes connections. The first time,
+# the server's and the broker's role is made, its password read inside the
+# container.
+[[process]]
+name = "database"
+run = ["docker", "compose", "exec", "-T", "postgres", "sh", "-ec", '''
+until pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done
+psql -U postgres -d fella -tAc "SELECT 1 FROM pg_roles WHERE rolname = '{APP_ROLE}'" | grep -q 1 ||
+  psql -q -U postgres -d fella -c "CREATE ROLE {APP_ROLE} LOGIN PASSWORD '$FELLA_APP_PASSWORD'"
+''']
+after = ["postgres"]
+once = true
+
+"#
+    )
+}
+
+/// The same on this machine, with the programs in `bin`: its files are in the
+/// system's folder, and only this machine can reach it. The files are made
+/// under another name first, so one stopped halfway is made again.
+fn on_this_machine(bin: &Path, postgres: u16) -> String {
+    let bin = bin.display();
+    format!(
+        r#"# The system's Postgres, its data in the folder `database`.
+[[process]]
+name = "postgres"
+run = ["sh", "-ec", '''
+if [ ! -d database ]; then
+  rm -rf database.new
+  umask 077
+  printf '%s' "$POSTGRES_PASSWORD" > env/database.new
+  "{bin}/initdb" -D database.new -U postgres -A scram-sha-256 --pwfile=env/database.new -E UTF8 --locale=C
+  rm env/database.new
+  mv database.new database
+fi
+exec "{bin}/postgres" -D database -h 127.0.0.1 -p {postgres} -k ''
+''']
+env_files = ["env/postgres"]
+ready = "tcp://127.0.0.1:{postgres}"
+stop_timeout = 60
+
+# The first time, the database and the server's and the broker's role are
+# made.
+[[process]]
+name = "database"
+run = ["sh", "-ec", '''
+export PGHOST=127.0.0.1 PGPORT={postgres} PGUSER=postgres PGPASSWORD="$POSTGRES_PASSWORD"
+until "{bin}/pg_isready" -q; do sleep 1; done
+has() {{ "{bin}/psql" -d postgres -tAc "$1" | grep -q 1; }}
+has "SELECT 1 FROM pg_database WHERE datname = 'fella'" ||
+  "{bin}/psql" -q -d postgres -c "CREATE DATABASE fella"
+has "SELECT 1 FROM pg_roles WHERE rolname = '{APP_ROLE}'" ||
+  "{bin}/psql" -q -d postgres -c "CREATE ROLE {APP_ROLE} LOGIN PASSWORD '$FELLA_APP_PASSWORD'"
+''']
+env_files = ["env/postgres"]
+after = ["postgres"]
+once = true
+
 "#
     )
 }
@@ -597,6 +678,7 @@ mod tests {
             folder: "my-desk",
             fella: "fella",
             model: "qwen2.5:7b",
+            local: false,
             port: 7080,
             foreground,
         }
@@ -698,6 +780,7 @@ mod tests {
 
     fn programs() -> Programs {
         Programs {
+            database: Database::Docker,
             server: "/opt/fella-server".into(),
             broker: "/opt/fella-broker".into(),
             aw: "/opt/aw".into(),
@@ -751,6 +834,32 @@ mod tests {
         assert!(write(&dir, MODEL, &programs(), &PORTS).is_err());
         assert_eq!(fs::read_to_string(dir.join("env/server")).unwrap(), before);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_system_without_docker_names_it_nowhere() {
+        let dir = folder("local");
+        let local = Programs {
+            database: Database::Local("/opt/pg/bin".into()),
+            ..programs()
+        };
+        write(&dir, MODEL, &local, &PORTS).unwrap();
+        assert!(!dir.join("compose.yaml").exists());
+        let config = crate::config::load(&dir.join("fella.toml")).unwrap();
+        assert!(config.processes.iter().all(|p| p.program != "docker"));
+        let text = fs::read_to_string(dir.join("fella.toml")).unwrap();
+        // An agent that needs a sandbox must fail, and never run in the open.
+        assert!(!text.contains("--sandbox"), "{text}");
+        assert!(!text.contains(&secret_in(&dir)), "the password is in env/");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn secret_in(dir: &Path) -> String {
+        let text = fs::read_to_string(dir.join("env/postgres")).unwrap();
+        let line = text
+            .lines()
+            .find_map(|l| l.strip_prefix("POSTGRES_PASSWORD="));
+        line.unwrap().to_string()
     }
 
     #[test]

@@ -1,14 +1,16 @@
 #!/bin/sh
 # Goes through a new person's first start, with real programs and a real
-# Docker: the wrong folder, `fella init`, `fella up`, the server's answer,
+# Docker, or without Docker: the wrong folder, `fella init`, `fella up`, the server's answer,
 # an invite, and Ctrl-C.
 #
-#   scripts/test-first-start.sh target/debug
+#   scripts/test-first-start.sh target/debug [--local]
 #
 # The folder holds the fella, fella-server and fella-broker to test. aw
 # comes from the latest release. Everything it makes is removed at the end.
 # No model is needed: no agent is asked anything.
 set -eu
+# --local: a system without Docker, which needs Postgres 18 installed.
+local=${2:-}
 built=$(cd "$1" && pwd)
 repo=$(cd "$(dirname "$0")/.." && pwd)
 # Short, as the broker's socket needs a short path.
@@ -40,10 +42,10 @@ fella up >out 2>&1 && fail "up worked with no system"
 grep -q "To make a new system:  fella init" out || fail "$(cat out)"
 
 echo "2. init makes the system in this folder"
-fella init </dev/null >out
+fella init $local </dev/null >out
 [ -f my-desk/fella.toml ] || fail "no my-desk here"
 
-echo "3. up says when Docker is not running"
+echo "3. up says when Docker is not running, unless it needs none"
 mkdir no-docker
 printf '#!/bin/sh\nexit 1\n' >no-docker/docker
 chmod +x no-docker/docker
@@ -65,9 +67,15 @@ while True:
 sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
 P
 cd my-desk
-PATH="$work/no-docker:$PATH" python3 ../in-terminal.py fella up --foreground >../out 2>&1 &&
-	fail "up went on without Docker"
-grep -q "Docker is not running" ../out || fail "$(cat ../out)"
+if [ -n "$local" ]; then
+	[ ! -f compose.yaml ] || fail "a compose file, without Docker"
+	# No Docker from here on, to show that none is used.
+	PATH="$work/no-docker:$PATH"
+else
+	PATH="$work/no-docker:$PATH" python3 ../in-terminal.py \
+		fella up --foreground >../out 2>&1 && fail "up went on without Docker"
+	grep -q "Docker is not running" ../out || fail "$(cat ../out)"
+fi
 
 echo "4. up shows each process, and how to go on"
 python3 ../in-terminal.py fella up --foreground >../up.log 2>&1 &
