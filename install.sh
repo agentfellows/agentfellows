@@ -74,5 +74,10 @@ esac
 
 echo
 echo "Next, with Docker running:"
-echo "  fella init ~/my-desk"
-echo "  fella up --foreground -c ~/my-desk/fella.toml"
+echo "  fella init my-desk    # makes the folder my-desk here"
+echo "  cd my-desk"
+if [ "$(uname -s)" = Darwin ]; then
+	echo "  fella up"
+else
+	echo "  fella up --foreground"
+fi

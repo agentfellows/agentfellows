@@ -9,6 +9,8 @@ on:
       - "control-plane/client/**"
       # fella connectors draft uses armory's library.
       - "armory/**"
+      - install.sh
+      - scripts/test-first-start.sh
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/fella.yml
@@ -17,6 +19,8 @@ on:
       - "fella/**"
       - "control-plane/client/**"
       - "armory/**"
+      - install.sh
+      - scripts/test-first-start.sh
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/fella.yml
@@ -48,3 +52,17 @@ jobs:
         run: cargo clippy -p fella --all-targets -- -D warnings
       - name: cargo test
         run: cargo test -p fella
+
+  # What a new person does: init, up, open the console's address, invite.
+  # With a real Docker, so on Linux: GitHub's Macs have none.
+  first-start:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: first-start
+      - run: cargo build -p fella -p agentfellows-server
+      - run: scripts/test-first-start.sh target/debug

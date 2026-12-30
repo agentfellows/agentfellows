@@ -15,6 +15,7 @@ use std::io::Write;
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use tokio::process::Command;
@@ -43,6 +44,17 @@ fn pause(n: usize) -> Duration {
     };
     let factor = 1u32 << n.min(6);
     (unit * factor).min(unit * 60)
+}
+
+/// Set while `fella up --foreground` shows a start in its own words, so the
+/// supervisor's lines do not mix with them.
+pub static QUIET: AtomicBool = AtomicBool::new(false);
+
+/// Writes a line to the supervisor's log, its standard error.
+fn log(line: String) {
+    if !QUIET.load(Ordering::Relaxed) {
+        eprintln!("fella: {line}");
+    }
 }
 
 enum Event {
@@ -137,12 +149,12 @@ pub async fn run(config: Config) -> Result<(), String> {
         log_dir,
         stopping: false,
     };
-    eprintln!(
-        "fella: {}: supervisor {} starting {} process(es)",
+    log(format!(
+        "{}: supervisor {} starting {} process(es)",
         sup.name,
         std::process::id(),
         sup.slots.len()
-    );
+    ));
     let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
     let mut int = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
     sup.save();
@@ -376,8 +388,8 @@ impl Supervisor {
         if note.is_some() || !matches!(state, State::Restarting | State::Failed) {
             s.note = note;
         }
-        eprintln!(
-            "fella: {}: {} {}{}",
+        log(format!(
+            "{}: {} {}{}",
             self.name,
             s.name,
             state.word(),
@@ -385,7 +397,7 @@ impl Supervisor {
                 .as_deref()
                 .map(|n| format!(" ({n})"))
                 .unwrap_or_default()
-        );
+        ));
         self.save();
     }
 
