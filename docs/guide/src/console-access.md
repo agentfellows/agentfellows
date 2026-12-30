@@ -8,10 +8,10 @@ Choose the console's address first, as [Choose the console's address](#choose-th
 
 ## Invite the first person
 
-You can invite yourself from the server's machine. On a system that `fella init` made, with the system running:
+You can invite yourself from the server's machine. On a system that `fella init` made, with the system running, do it in the system's folder:
 
 ```sh
-fella invite "Your name" -c ~/my-desk/fella.toml
+fella invite "Your name"
 ```
 
 Elsewhere, such as in Docker Compose or Kubernetes, run the server's own command where the server runs, with its settings:

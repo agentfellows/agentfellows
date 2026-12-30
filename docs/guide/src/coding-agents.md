@@ -53,7 +53,7 @@ The plugin never asks for a key. A few steps are yours:
   ```
 
 - **An MCP server, such as GitHub's.** Add it on the console's Tools page with its key, and turn on the tools the agent needs. The key stays with the broker.
-- **Approvals.** You decide them in the console, with your passkey. Join it first with `fella invite "Your name" -c ~/my-desk/fella.toml`.
+- **Approvals.** You decide them in the console, with your passkey. Join it first with `fella invite "Your name"`, in your system's folder.
 
 ## Other coding agents
 

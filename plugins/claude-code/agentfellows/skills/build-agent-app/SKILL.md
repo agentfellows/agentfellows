@@ -20,7 +20,7 @@ Follow these steps in order. Each points to a reference file in this folder; rea
 | `FELLA_AW_URL` | agent-workspace, where the agents' model is reached |
 | `FELLA_MODEL` | The model the system was made with |
 
-Ask the user where `app.env` is if they did not say; `~/my-desk/app.env` is the quickstart's. Check the system is up with `curl -s $FELLA_URL/v1/health`. If it is not, tell the user to run `fella up -c DIR/fella.toml` and stop.
+Ask the user where `app.env` is if they did not say; `my-desk/app.env` is the quickstart's. Check the system is up with `curl -s $FELLA_URL/v1/health`. If it is not, tell the user to run `fella up -c DIR/fella.toml` and stop.
 
 **The key never reaches a page, a log or your answer.** Read it from the file on the server, at start. Start the server with `node --env-file=DIR/app.env` or `uv run --env-file DIR/app.env`, so nothing is copied.
 
