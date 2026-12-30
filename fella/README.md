@@ -60,7 +60,7 @@ Per process: `ready_timeout` (seconds, default 60: a process that isn't ready by
 ## Commands
 
 ```
-fella init [DIR]     make a new AgentFellows system in DIR, or in the folder you choose (RFC 0004); --model MODEL, --aw PATH
+fella init [DIR]     make a new AgentFellows system in DIR, or in the folder you choose (RFC 0004); --model MODEL, --aw PATH, --local
 fella up             start now and at every login (macOS); --foreground to run in this terminal
 fella down           stop; stays stopped until fella up
 fella restart

@@ -66,3 +66,10 @@ jobs:
           key: first-start
       - run: cargo build -p fella -p agentfellows-server
       - run: scripts/test-first-start.sh target/debug
+      - name: Install Postgres 18, from its own packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -yq postgresql-18
+      - run: scripts/test-first-start.sh target/debug --local

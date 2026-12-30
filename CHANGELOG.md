@@ -8,6 +8,7 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 - **`fella init` makes the system in the folder you are in:** with no folder named, it asks where the system should go and offers `my-desk` there. The instructions no longer put it in your home folder.
 - **`fella up` shows each step:** it checks Docker and the model first, then shows a line for each process as it comes up, with what it is doing while you wait. It ends with how to join the console. `fella up` also starts a failed system again, without `fella down` first.
+- **A system can run without Docker:** when Docker is not there, `fella init` asks whether to run without it or with it. Without it, the database is a Postgres 18 on the computer, which Homebrew installs if you agree, with its data in the system's folder. `--local` asks for this directly. Coding agents need Docker for their sandboxes: without it their runs fail and say so, and they work once Docker is installed and the system is started again.
 - **`-c` takes a system's folder** as well as its `fella.toml`.
 
 ### Fixed

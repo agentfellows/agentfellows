@@ -20,7 +20,7 @@ Wherever the server runs, coding agents' sandboxes can run on other machines too
 | `env` | The system's keys, with a file for each process. Only you can read them |
 | `app.env` | What an application needs: the server's address, and where its key is |
 | `key` | The application's API key, written on the first start |
-| `compose.yaml` | The database. Its data is in a Docker volume |
+| `compose.yaml` | The database. Its data is in a Docker volume. In a system [without Docker](quickstart.md#without-docker), there is a folder `database` instead |
 | `aw/` | What agent-workspace keeps, and the models' prices |
 | `broker/` | The keys to outside services |
 

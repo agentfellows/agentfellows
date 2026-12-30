@@ -4,7 +4,7 @@ In this quickstart you run an agent on your own machine and ask it a question. T
 
 ## What you need
 
-- [Docker](https://docs.docker.com/get-started/get-docker/), running. The database runs inside it.
+- [Docker](https://docs.docker.com/get-started/get-docker/), running, if you want coding agents. If you have no Docker, `fella init` offers to [run without it](#without-docker).
 - A model: a local model through [Ollama](https://ollama.com), or an API key from a provider.
 - An Apple silicon Mac, or Linux on x86-64 or arm64.
 - For the application in step 4: [Node](https://nodejs.org) 24 or later, or [uv](https://docs.astral.sh/uv/) for Python.
@@ -56,6 +56,18 @@ The provider's API needs to be compatible with Anthropic's Messages API. For exa
 2. In `my-desk/fella.toml`, replace `http://127.0.0.1:11434` with the provider's address.
 3. In `my-desk/env/agent-workspace`, set `AW_UPSTREAM_API_KEY` to your key.
 4. Delete `my-desk/aw/prices.toml`. It sets the model's price to 0, which would make budgets count no cost.
+
+### Without Docker
+
+If Docker isn't there, `fella init` asks how you would like to run your system. Choose **Without Docker**, or ask for it directly:
+
+```sh
+fella init my-desk --local
+```
+
+The database then runs on your computer as an ordinary program, with its data in `my-desk`. It needs Postgres 18, which `fella init` offers to install with [Homebrew](https://brew.sh); on Linux, use [Postgres's own packages](https://www.postgresql.org/download/linux/).
+
+Agents on the `talk` harness work fully: they hold conversations, call your tools and ask for approval. Coding agents need Docker, because each works in a sandbox kept apart from your files. If you install Docker later, run `fella restart` and they work in the same system.
 
 ## 3. Start it
 

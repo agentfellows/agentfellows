@@ -58,7 +58,13 @@ pub fn check(config: &Config) -> Result<(), String> {
         })
     };
     if runs("docker") {
-        docker().map_err(|why| format!("{why}\n\nThen run:  {}", command(config, "up")))?;
+        crate::docker::ready().map_err(|why| {
+            format!(
+                "{why}\n{}\n\nThen run:  {}\nOr make a system that needs no Docker:  fella init NAME --local",
+                crate::docker::advice(),
+                command(config, "up")
+            )
+        })?;
         println!("  ✓ Docker is running");
     }
     let ollama = format!("http://{OLLAMA}");
@@ -68,50 +74,8 @@ pub fn check(config: &Config) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether Docker can be used, and what to do when it cannot.
-fn docker() -> Result<(), String> {
-    let get = "https://docs.docker.com/get-started/get-docker/";
-    let mut version = Command::new("docker");
-    version.args(["version", "--format", "{{.Server.Version}}"]);
-    match output(version, Duration::from_secs(20)) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            if Path::new("/Applications/Docker.app").exists() {
-                return Err("Docker is installed, but this terminal does not find its `docker` command.\nOpen the Docker app, wait until it says it is running, and open a new terminal.".into());
-            }
-            return Err(format!(
-                "Docker is not installed. The system's database and its agents' sandboxes run in it.\nInstall it from {get} and open it."
-            ));
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
-            return Err("Docker does not answer. If it is still starting, wait until it says it is running; otherwise restart it.".into());
-        }
-        Err(e) => return Err(format!("docker: {e}")),
-        Ok(out) if !out.status.success() => {
-            let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            if said.contains("permission denied") {
-                return Err("Docker is running, but you are not allowed to use it.\nRun `sudo usermod -aG docker $USER`, then log out and in again.".into());
-            }
-            let open = if cfg!(target_os = "macos") {
-                "Open the Docker app and wait until it says it is running."
-            } else {
-                "Start it, for example with `sudo systemctl start docker`."
-            };
-            return Err(format!("Docker is not running. {open}"));
-        }
-        Ok(_) => {}
-    }
-    let mut compose = Command::new("docker");
-    compose.args(["compose", "version"]);
-    match output(compose, Duration::from_secs(20)) {
-        Ok(out) if out.status.success() => Ok(()),
-        _ => Err(format!(
-            "Docker is running, but its `docker compose` command is missing.\nDocker Desktop has it: {get}. On Linux, install the package docker-compose-plugin."
-        )),
-    }
-}
-
 /// A command's output, or a `TimedOut` error when it takes longer.
-fn output(mut command: Command, limit: Duration) -> std::io::Result<Output> {
+pub fn output(mut command: Command, limit: Duration) -> std::io::Result<Output> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

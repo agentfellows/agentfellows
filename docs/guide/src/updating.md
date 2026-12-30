@@ -14,6 +14,8 @@ tar -czf my-desk.tar.gz --exclude='*.sock' my-desk
 
 The second file holds keys, so keep it somewhere private. If your project keeps [files](files.md) in another folder, back that folder up too.
 
+If your system runs [without Docker](quickstart.md#without-docker), its database is in the folder too. Stop the system with `fella down`, make the second file, and start it again. To restore, unpack that file and run `fella up`.
+
 ## Restore from a backup
 
 To restore, unpack the folder to the same place, start only the database, and load the data:
