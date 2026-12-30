@@ -1031,6 +1031,12 @@ const NO_CLAUDE_CODE: &str = "Claude Code is not installed where this agent's sa
     sandbox.claudeCode=true with Helm, or FELLA_HOST_CLAUDE_CODE=on for hosts on demand, \
     then start it again. On a laptop, run `make image` in your agent-workspace folder.";
 
+/// Why a run fails where its agent needs a sandbox and there is no Docker to
+/// make one in.
+const NO_DOCKER: &str = "This agent works in a sandbox, which needs Docker, and Docker is not \
+    installed or not running where agents run. Install or open Docker and run it again, or \
+    use the `talk` harness, which needs no sandbox.";
+
 /// What a session's outcome means for its run.
 pub fn outcome_of(session_outcome: &str, error: &str) -> (&'static str, String) {
     match session_outcome {
@@ -1051,6 +1057,12 @@ pub fn outcome_of(session_outcome: &str, error: &str) -> (&'static str, String) 
         // made and answers "pull access denied", which misleads.
         _ if error.contains("Unable to find image 'agent-workspace/claude-code:latest'") => {
             (runs::outcome::FAILED, NO_CLAUDE_CODE.into())
+        }
+        _ if error.contains("docker not found on PATH")
+            || error.contains("Cannot connect to the Docker daemon")
+            || error.contains("failed to connect to the docker API") =>
+        {
+            (runs::outcome::FAILED, NO_DOCKER.into())
         }
         other => (
             runs::outcome::FAILED,
@@ -1440,6 +1452,18 @@ mod tests {
         // Another harness's image is published: Docker's reason is the one to read.
         let (_, why) = outcome_of("error", &docker("pi"));
         assert!(why.contains("pull access denied"), "{why}");
+    }
+
+    #[test]
+    fn a_missing_docker_is_said_in_plain_words() {
+        for error in [
+            "docker not found on PATH",
+            "docker network: exit status 1: Cannot connect to the Docker daemon at unix:///x",
+        ] {
+            let (o, why) = outcome_of("error", error);
+            assert_eq!(o, "failed");
+            assert!(why.contains("needs Docker"), "{why}");
+        }
     }
 
     #[test]
