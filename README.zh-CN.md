@@ -67,7 +67,7 @@ brew install agentfellows/tap/fella
 
 ```sh
 ollama pull qwen2.5:7b
-fella init ~/my-desk
+fella init my-desk
 ```
 
 该文件夹包含：
@@ -117,14 +117,15 @@ ready = "http://127.0.0.1:7081/v1/health"
 **2. 启动系统。** 所有进程按顺序启动，按 Ctrl-C 可全部停止。启动后，控制台位于 http://127.0.0.1:7081 。
 
 ```sh
-fella up --foreground -c ~/my-desk/fella.toml
+cd my-desk
+fella up --foreground
 ```
 
 **3. 向智能体提问。** 在第二个终端中下载 [`hello`](examples/hello/) 示例，并用 PyPI 上的 Python SDK 运行：
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/agentfellows/agentfellows/main/examples/hello/hello.py
-uv run --env-file ~/my-desk/app.env --with agentfellows hello.py "What is a message queue?"
+uv run --env-file my-desk/app.env --with agentfellows hello.py "What is a message queue?"
 ```
 
 示例的核心是请求一次运行，然后读取答案：

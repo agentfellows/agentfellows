@@ -8,8 +8,8 @@ You can write it in TypeScript or in Python. Each step shows both, and the switc
 
 This tutorial carries on from the [Quickstart](quickstart.md), so you'll need its system:
 
-- `fella` running, started with `fella up -c ~/my-desk/fella.toml`.
-- The settings file `~/my-desk/app.env`, which `fella init` wrote. It holds the server's address and the path to your application's key.
+- `fella` running, started with `fella up` in `my-desk`.
+- The settings file `my-desk/app.env`, which `fella init` wrote. It holds the server's address and the path to your application's key.
 - [Node](https://nodejs.org) 24 or later, or [uv](https://docs.astral.sh/uv/) for Python.
 
 ## 1. Make a folder for your app
@@ -255,11 +255,11 @@ ask(agent_id, "When would I choose one over calling a service directly?")
 ## 6. Run it
 
 ```sh,ts
-node --env-file="$HOME/my-desk/app.env" desk.ts
+node --env-file="../my-desk/app.env" desk.ts
 ```
 
 ```sh,python
-uv run --env-file "$HOME/my-desk/app.env" --with agentfellows desk.py
+uv run --env-file "../my-desk/app.env" --with agentfellows desk.py
 ```
 
 You'll see each run's events as they arrive, starting with `RUN_STARTED` and ending with `RUN_FINISHED`, then Ada's answer. Her second answer builds on the first one.

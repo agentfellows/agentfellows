@@ -67,7 +67,7 @@ Du brauchst ein laufendes Docker und ein Modell, entweder ein lokales Modell ode
 
 ```sh
 ollama pull qwen2.5:7b
-fella init ~/my-desk
+fella init my-desk
 ```
 
 Der Ordner enthält:
@@ -117,14 +117,15 @@ ready = "http://127.0.0.1:7081/v1/health"
 **2. Starten.** Alle Prozesse starten der Reihe nach, und Strg-C beendet sie alle. Sobald das System läuft, findest du die Konsole unter http://127.0.0.1:7081.
 
 ```sh
-fella up --foreground -c ~/my-desk/fella.toml
+cd my-desk
+fella up --foreground
 ```
 
 **3. Einen Agenten fragen.** Lade in einem zweiten Terminal das Beispiel [`hello`](examples/hello/) herunter und führe es mit dem Python-SDK von PyPI aus:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/agentfellows/agentfellows/main/examples/hello/hello.py
-uv run --env-file ~/my-desk/app.env --with agentfellows hello.py "What is a message queue?"
+uv run --env-file my-desk/app.env --with agentfellows hello.py "What is a message queue?"
 ```
 
 Im Kern fordert das Beispiel einen Lauf an und liest die Antwort aus:
