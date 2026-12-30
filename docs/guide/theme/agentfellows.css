@@ -23,10 +23,12 @@
 html.coal, html:not(.js), html.light :is(.dots, .flow .app) {
   --bg: #0C0C0C; --panel: #151515; --line: #262626; --fg: #F6F6F6; --muted: #A6A6A6; --dim: #8E8E8E;
   --hot: #79B8DE; --mark-shadow: #7A7A7A; --button: #F6F6F6; --on-button: #111111; --color-scheme: dark;
+  --blue: #79B8DE; --gold: #E0B04A; --clay: #E8956A; --green: #7CC9A0; --violet: #B7A6EA;
 }
 html.light {
   --bg: #FAFAFA; --panel: #FFFFFF; --line: #E2E2E2; --fg: #111111; --muted: #5E5E5E; --dim: #6E6E6E;
   --hot: #22698F; --mark-shadow: #A3A3A3; --button: #111111; --on-button: #FFFFFF; --color-scheme: light;
+  --blue: #22698F; --gold: #855F00; --clay: #A44B16; --green: #28724D; --violet: #6748AD;
 }
 /* The menu is a shade apart from the page. */
 html.coal .sidebar, html:not(.js) .sidebar { --bg: #101010; --panel: #1E1E1E; }
@@ -85,7 +87,13 @@ html.coal #mdbook-theme-toggle .sun, html.light #mdbook-theme-toggle .moon { dis
 .sidebar .sidebar-scrollbox { padding: 16px 0 32px; }
 .sidebar-resize-handle { display: none !important; }
 .chapter { padding: 0; margin: 0; }
-.chapter li.part-title { display: flex; align-items: center; gap: 8px; font: 500 1.1rem var(--mono-font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 22px 0 6px; padding: 0 18px; }
+.chapter li.part-title { display: flex; align-items: center; gap: 8px; font: 600 1.2rem var(--mono-font); letter-spacing: 0.06em; text-transform: uppercase; color: var(--g, var(--fg)); margin: 28px 0 8px; padding: 0 18px; }
+/* Each section has a colour, as the groups in the landing page's menu do. */
+.chapter > li:nth-child(5n+1 of .part-title) { --g: var(--blue); }
+.chapter > li:nth-child(5n+2 of .part-title) { --g: var(--gold); }
+.chapter > li:nth-child(5n+3 of .part-title) { --g: var(--violet); }
+.chapter > li:nth-child(5n+4 of .part-title) { --g: var(--green); }
+.chapter > li:nth-child(5n+5 of .part-title) { --g: var(--clay); }
 .chapter li.part-title:first-child { margin-top: 0; }
 .chapter li.chapter-item { line-height: 1.35; margin: 0; }
 .chapter ol.section { padding: 0; }
@@ -94,8 +102,8 @@ html.coal #mdbook-theme-toggle .sun, html.light #mdbook-theme-toggle .moon { dis
 .chapter-link-wrapper > :is(a, span) { border-radius: 7px; margin: 0 8px; padding-inline: 10px; }
 .chapter ol.section .chapter-link-wrapper > :is(a, span) { padding-left: 22px; }
 .chapter-link-wrapper > a:hover { color: var(--fg); background: var(--panel); text-decoration: none; }
-/* The page you are on has a quiet highlight. */
-.sidebar .chapter .chapter-link-wrapper > a.active { color: var(--fg); font-weight: 600; background: var(--panel); }
+/* The page you are on is lit, with a line at its side. */
+.sidebar .chapter .chapter-link-wrapper > a.active { color: var(--fg); font-weight: 600; background: var(--panel); box-shadow: inset 3px 0 0 var(--hot); }
 .chapter .chapter-link-wrapper > a.chapter-fold-toggle { flex: none; width: 36px; padding: 5px 0; display: grid; place-items: center; background: none; }
 .chapter-fold-toggle div { font-size: 0; }
 .chapter-fold-toggle div::before { content: "›"; font-size: 1.8rem; line-height: 1; }
@@ -210,7 +218,7 @@ html.af :is(.nav-wrapper, .nav-wide-wrapper) { display: none !important; }
   #mdbook-content > * { grid-column: 1; min-width: 0; }
   #mdbook-content > main { width: 100%; margin: 0; }
   #mdbook-content .af-outline { display: block; grid-column: 2; grid-row: 1 / span 4; align-self: start; position: sticky; top: var(--head); max-height: calc(100vh - var(--head)); overflow: auto; padding: 38px 0 20px; font-size: 1.35rem; line-height: 1.35; }
-  #mdbook-content .af-outline b { display: block; font: 500 1.1rem var(--mono-font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  #mdbook-content .af-outline b { display: block; font: 600 1.2rem var(--mono-font); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg); margin-bottom: 8px; }
   #mdbook-content .af-outline a { display: block; padding: 3px 0; color: var(--dim); text-decoration: none; }
   #mdbook-content .af-outline a.sub { padding-left: 12px; }
   #mdbook-content .af-outline a:hover { color: var(--fg); }
