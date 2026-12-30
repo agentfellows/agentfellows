@@ -7,6 +7,7 @@
 mod agents;
 mod args;
 mod ask;
+mod begin;
 mod config;
 mod connectors;
 mod init;
@@ -21,8 +22,10 @@ mod status;
 mod supervise;
 mod update;
 
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use crate::config::Config;
@@ -33,7 +36,8 @@ const HELP: &str = "fella: run an agent system's processes on one machine
 usage: fella <command> [options]
 
 commands:
-  init DIR   make a new AgentFellows system in DIR; --model MODEL, --aw PATH
+  init [DIR] make a new AgentFellows system in DIR, or in the folder you choose;
+             --model MODEL, --aw PATH
   up         start the system now and at every login (macOS); --foreground to run here
   down       stop the system; it stays stopped until `fella up`
   restart    down, then up
@@ -57,7 +61,7 @@ commands for what the system holds, through its server:
              remove; see fella plugins help
 
 options:
-  -c, --config FILE   the system file (default: ./fella.toml, or FELLA_CONFIG)
+  -c, --config FILE   the system file or its folder (default: ./fella.toml, or FELLA_CONFIG)
 
 environment:
   FELLA_HOME   keep status and logs under this folder instead of the system's places
@@ -102,7 +106,8 @@ fn quiet_on_closed_pipe() {
 
 /// The options any command may take.
 struct Options {
-    config: PathBuf,
+    /// The system file, when `-c` or `FELLA_CONFIG` names one.
+    config: Option<PathBuf>,
     foreground: bool,
     json: bool,
     follow: bool,
@@ -112,9 +117,7 @@ struct Options {
 
 fn options(args: &[String]) -> Result<Options, String> {
     let mut o = Options {
-        config: std::env::var_os("FELLA_CONFIG")
-            .map(PathBuf::from)
-            .unwrap_or(PathBuf::from("fella.toml")),
+        config: std::env::var_os("FELLA_CONFIG").map(PathBuf::from),
         foreground: false,
         json: false,
         follow: true,
@@ -125,7 +128,7 @@ fn options(args: &[String]) -> Result<Options, String> {
     while let Some(a) = it.next() {
         match a.as_str() {
             "-c" | "--config" => {
-                o.config = PathBuf::from(it.next().ok_or("--config needs a file")?);
+                o.config = Some(it.next().ok_or("--config needs a file")?.into());
             }
             "--foreground" => o.foreground = true,
             "--json" => o.json = true,
@@ -175,7 +178,20 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         command => {
             let o = options(rest)?;
-            let config = config::load(&o.config)?;
+            let file = match o.config {
+                Some(named) if named.is_dir() => named.join("fella.toml"),
+                Some(named) => named,
+                None if std::path::Path::new("fella.toml").exists() => "fella.toml".into(),
+                None => {
+                    let words = match &o.process {
+                        Some(p) if p.contains(' ') => format!("{command} \"{p}\""),
+                        Some(p) => format!("{command} {p}"),
+                        None => command.to_string(),
+                    };
+                    return Err(begin::no_system_here(&words));
+                }
+            };
+            let config = config::load(&file)?;
             match command {
                 "up" => up(&config, o.foreground),
                 "down" => down(&config),
@@ -183,8 +199,9 @@ fn run(args: &[String]) -> Result<(), String> {
                     // Asked first, so a system that could not start again
                     // is not stopped.
                     can_start_at_login()?;
+                    begin::check(&config)?;
                     down(&config)?;
-                    up(&config, false)
+                    start(&config)
                 }
                 "status" => show_status(&config, o.json),
                 "logs" => {
@@ -325,69 +342,92 @@ fn can_start_at_login() -> Result<(), String> {
     if cfg!(target_os = "macos") {
         return Ok(());
     }
-    Err("starting at login is for macOS for now; run `fella up --foreground` under your own service manager".into())
+    Err("starting at login is for macOS for now. Run  fella up --foreground  here, or under your own service manager".into())
 }
 
 fn up(config: &Config, foreground: bool) -> Result<(), String> {
     if foreground {
-        return supervise_here(config.clone());
+        return up_here(config);
     }
     can_start_at_login()?;
-    if launchd::loaded(&config.name) || current(config)?.is_some() {
-        println!("{} is already running.", config.name);
-        return show_status(config, false);
+    let running = current(config)?;
+    if let Some(s) = &running
+        && s.config != config.path.display().to_string()
+    {
+        return Err(format!(
+            "another system called {} is running, from {}. Stop it first:  fella down -c {}",
+            config.name,
+            s.config,
+            begin::typed(std::path::Path::new(&s.config))
+        ));
     }
+    if let Some(s) = &running {
+        let needed = || s.processes.iter().filter(|p| !p.optional);
+        if needed().all(|p| p.state.lets_others_start()) {
+            println!("{} is already running.", config.name);
+            return show_status(config, false);
+        }
+        if !needed().any(|p| matches!(p.state, State::Failed | State::Exited)) {
+            println!("{} is already starting:\n", config.name);
+            return finish(config, 0);
+        }
+    }
+    println!("Starting {}\n", config.name);
+    begin::check(config)?;
+    // One that failed, or whose supervisor ended, is started afresh:
+    // whatever stopped it may be fixed by now.
+    if running.is_some() || launchd::loaded(&config.name) {
+        down(config)?;
+    }
+    start(config)
+}
+
+/// Starts the system now and at every login, and waits until it is up.
+fn start(config: &Config) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let began = status::now();
     launchd::install(config, &exe)?;
-    println!("{}: starting, and at every login from now on", config.name);
-    wait_until_up(config, began, Duration::from_secs(120))
+    finish(config, began)
 }
 
-/// Waits for every process that others need to be up, showing the status
-/// when it is, when a process fails, or after `timeout`.
-fn wait_until_up(config: &Config, began: u64, timeout: Duration) -> Result<(), String> {
-    let deadline = Instant::now() + timeout;
-    let file = places::status_file(&config.name);
-    loop {
-        std::thread::sleep(Duration::from_millis(500));
-        let Some(s) = status::read(&file)?.filter(|s| s.started >= began && !s.ended) else {
-            if Instant::now() > deadline {
-                return Err(format!(
-                    "the supervisor did not start; see fella logs -c {}",
-                    config.path.display()
-                ));
-            }
-            continue;
-        };
-        let up = s
-            .processes
-            .iter()
-            .all(|p| p.state.lets_others_start() || p.optional && p.state == State::Failed);
-        let failed: Vec<&str> = s
-            .processes
-            .iter()
-            .filter(|p| p.state == State::Failed && !p.optional)
-            .map(|p| p.name.as_str())
-            .collect();
-        if up || !failed.is_empty() || Instant::now() > deadline {
-            print!("\n{}", status::render(&s, true, status::now()));
-            if !failed.is_empty() {
-                return Err(format!(
-                    "{} failed; see fella logs {}",
-                    failed.join(", "),
-                    failed[0]
-                ));
-            }
-            if !up {
-                return Err(format!(
-                    "not every process is up after {} seconds; see fella status",
-                    timeout.as_secs()
-                ));
-            }
-            return Ok(());
-        }
+fn finish(config: &Config, began: u64) -> Result<(), String> {
+    begin::wait_until_up(config, began, patience(config)).map_err(|e| format!("{e}\n"))?;
+    begin::next_steps(config, true);
+    Ok(())
+}
+
+/// How long a start may take: as long as the processes may take to be
+/// ready, one after another, and five minutes for those run once. The
+/// first start fetches the database's image, which can take minutes.
+fn patience(config: &Config) -> Duration {
+    let ready: Duration = config
+        .processes
+        .iter()
+        .filter(|p| p.ready.is_some())
+        .map(|p| p.ready_timeout)
+        .sum();
+    ready + Duration::from_secs(300)
+}
+
+/// Runs the system in this terminal. A person sees each process come up; a
+/// service manager, which gives no terminal, gets the supervisor's log.
+fn up_here(config: &Config) -> Result<(), String> {
+    if !std::io::stdout().is_terminal() {
+        return supervise_here(config.clone());
     }
+    println!("Starting {}\n", config.name);
+    begin::check(config)?;
+    let began = status::now();
+    supervise::QUIET.store(true, Ordering::Relaxed);
+    let shown = config.clone();
+    std::thread::spawn(move || {
+        match begin::wait_until_up(&shown, began, patience(&shown)) {
+            Ok(()) => begin::next_steps(&shown, false),
+            Err(e) => eprintln!("\nfella: {e}\n\nCtrl-C stops the rest."),
+        }
+        supervise::QUIET.store(false, Ordering::Relaxed);
+    });
+    supervise_here(config.clone())
 }
 
 fn down(config: &Config) -> Result<(), String> {
@@ -412,7 +452,10 @@ fn down(config: &Config) -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(300));
     }
-    Err("the supervisor has not stopped after two minutes; see fella logs".into())
+    Err(format!(
+        "the supervisor has not stopped after two minutes. To see why:  {}",
+        begin::command(config, "logs")
+    ))
 }
 
 fn show_status(config: &Config, json: bool) -> Result<(), String> {

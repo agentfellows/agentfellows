@@ -196,7 +196,7 @@ fn start_and_check(layout: &Layout, by_launchd: bool) -> Result<Config, String> 
     let config = config::load(&layout.current_config())?;
     let began = status::now();
     start(&config, by_launchd)?;
-    crate::wait_until_up(&config, began, config.update.wait)?;
+    crate::begin::wait_until_up(&config, began, config.update.wait)?;
     let cx = Context {
         from: String::new(),
         to: String::new(),

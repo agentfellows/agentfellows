@@ -4,7 +4,19 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ## Unreleased
 
+### Changed
+
+- **`fella init` makes the system in the folder you are in:** with no folder named, it asks where the system should go and offers `my-desk` there. The instructions no longer put it in your home folder.
+- **`fella up` shows each step:** it checks Docker and the model first, then shows a line for each process as it comes up, with what it is doing while you wait. It ends with how to join the console. `fella up` also starts a failed system again, without `fella down` first.
+- **`-c` takes a system's folder** as well as its `fella.toml`.
+
 ### Fixed
+
+- **`fella up` says when Docker is missing or not running,** and what to do. Before, the system was started anyway and `postgres` failed.
+- **A failed start shows the end of the process's log,** and the commands it suggests work from any folder. `fella logs postgres`, as it was suggested, failed outside the system's folder; a command run in the wrong folder now names the systems it knows.
+- **The first start waits for the database's download:** `fella up` gave up after two minutes.
+- **A system comes back after a restart of the computer when Docker opens slowly** (new systems): Postgres and agent-workspace wait for Docker. They used to give up after 15 seconds.
+- **A system can be deleted and made again with the same name** (new systems): each has a database volume of its own.
 
 - **A run on `claude-code` says when Claude Code is not installed:** where nobody turned it on, the run failed with Docker's "pull access denied". Its reason now says that Claude Code is not installed there, and which setting installs it.
 

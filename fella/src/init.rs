@@ -17,7 +17,11 @@ const MODEL: &str = "qwen2.5:7b";
 /// The database role of the server and the broker.
 const APP_ROLE: &str = "fella_app";
 
-const USAGE: &str = "usage: fella init DIR [--model MODEL] [--aw PATH]";
+const USAGE: &str = "usage: fella init [DIR] [--model MODEL] [--aw PATH]";
+
+/// The folder a new system goes in, inside the current one, unless another
+/// is named.
+const FOLDER: &str = "my-desk";
 
 /// The longest path macOS takes for a Unix socket, the shortest limit of
 /// the systems fella runs on.
@@ -51,7 +55,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
             s => dir = Some(s),
         }
     }
-    let dir = std::path::absolute(dir.ok_or(USAGE)?).map_err(|e| e.to_string())?;
+    let dir = match dir {
+        Some(named) => PathBuf::from(named),
+        None => ask_folder()?,
+    };
+    let dir = std::path::absolute(dir).map_err(|e| e.to_string())?;
     let programs = Programs {
         server: find("fella-server")?,
         broker: find("fella-broker")?,
@@ -66,14 +74,26 @@ pub fn run(args: &[String]) -> Result<(), String> {
         aw: free_port(7181)?,
     };
     write(&dir, model, &programs, &ports)?;
-    // As it was typed, so the lines can be copied when fella is not on PATH.
-    let fella = std::env::args().next().unwrap_or("fella".into());
+    // As it was typed, so the lines can be copied when fella is not on
+    // PATH; a path to it is made whole, as the first line changes folder.
+    let mut fella = std::env::args().next().unwrap_or("fella".into());
+    if fella.contains('/')
+        && let Ok(whole) = std::path::absolute(&fella)
+    {
+        fella = whole.display().to_string();
+    }
+    let here = std::env::current_dir().unwrap_or_default();
+    let folder = match dir.strip_prefix(&here) {
+        Ok(inside) => crate::begin::typed(inside),
+        Err(_) => crate::begin::typed(&dir),
+    };
     // `IsTerminal` says whether stdout is a terminal or a pipe or file;
     // colour is only for a person reading a terminal, and NO_COLOR
     // (no-color.org) turns it off.
     let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
     let welcome = Welcome {
-        dir: &shorter(&dir),
+        dir: &crate::begin::typed(&dir),
+        folder: &folder,
         fella: &fella,
         model,
         port: ports.server,
@@ -83,9 +103,44 @@ pub fn run(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Asks where the system goes. With no terminal to ask in, such as a
+/// script's, it is the folder offered.
+fn ask_folder() -> Result<PathBuf, String> {
+    let here = std::env::current_dir().map_err(|e| e.to_string())?;
+    let offered = here.join(FOLDER);
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return Ok(offered);
+    }
+    println!("Where should your new system go? Everything it keeps stays in this folder.");
+    print!(
+        "Press Enter for {}, or type another folder: ",
+        crate::begin::typed(&offered)
+    );
+    let _ = std::io::stdout().flush();
+    let mut typed = String::new();
+    std::io::stdin()
+        .read_line(&mut typed)
+        .map_err(|e| e.to_string())?;
+    Ok(chosen(typed.trim(), &here, &crate::places::home()))
+}
+
+/// The folder a person typed: none is the one offered, and `~`, which no
+/// shell has read here, is the home folder.
+fn chosen(typed: &str, here: &Path, home: &Path) -> PathBuf {
+    match typed {
+        "" => here.join(FOLDER),
+        _ => match typed.strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None => here.join(typed),
+        },
+    }
+}
+
 /// What `fella init` prints when the system is made.
 struct Welcome<'a> {
     dir: &'a str,
+    /// The folder as `cd` takes it from here.
+    folder: &'a str,
     fella: &'a str,
     model: &'a str,
     port: u16,
@@ -181,20 +236,11 @@ impl Welcome<'_> {
         }
         let up = if self.foreground { " --foreground" } else { "" };
         let steps = [
-            (
-                "Start it        ",
-                format!("{} up{up} -c {}/fella.toml", self.fella, self.dir),
-            ),
+            ("Go to its folder", format!("cd {}", self.folder)),
+            ("Start it        ", format!("{} up{up}", self.fella)),
             (
                 "Join the console",
-                format!(
-                    "{} invite \"Your name\" -c {}/fella.toml",
-                    self.fella, self.dir
-                ),
-            ),
-            (
-                "Build your app  ",
-                format!("{}/app.env has the address and key", self.dir),
+                format!("{} invite \"Your name\"", self.fella),
             ),
         ];
         for (n, (what, how)) in steps.iter().enumerate() {
@@ -219,7 +265,7 @@ impl Welcome<'_> {
         out += &paint(
             GREY,
             &format!(
-                "\n  The console: http://localhost:{} once you have joined.\n  Needs Docker running. {model}\n  Docs: https://agentfellows.dev/docs, and to build with a coding agent,\n  https://agentfellows.dev/docs/coding-agents.html",
+                "\n  The console: http://localhost:{} once you have joined.\n  Your app: app.env in that folder has the address and key.\n  Needs Docker running. {model}\n  Docs: https://agentfellows.dev/docs, and to build with a coding agent,\n  https://agentfellows.dev/docs/coding-agents.html",
                 self.port
             ),
         );
@@ -234,17 +280,6 @@ impl Welcome<'_> {
 /// it, such as `qwen2.5:7b`.
 fn hosted(model: &str) -> bool {
     model.starts_with("claude-") || model.starts_with("deepseek-")
-}
-
-/// The folder as a person would type it: the home folder as `~`.
-fn shorter(dir: &Path) -> String {
-    let shown = dir.display().to_string();
-    let home = crate::places::home().display().to_string();
-    if !home.is_empty() && shown.starts_with(&format!("{home}/")) {
-        format!("~{}", &shown[home.len()..])
-    } else {
-        shown
-    }
 }
 
 /// Writes the system's files. A folder that has a system file is refused:
@@ -278,6 +313,10 @@ fn write(dir: &Path, model: &str, programs: &Programs, ports: &Ports) -> Result<
     }
 
     let (password, app_password, aw_key) = (secret()?, secret()?, secret()?);
+    // The database's volume is named after this too, and Docker keeps it
+    // when the folder is deleted: a new system in a folder of the same name
+    // must not find the old one, whose password it does not have.
+    let own = &secret()?[..6];
     let at = dir.display();
     let Ports {
         server,
@@ -361,7 +400,7 @@ cache_write_1h = 0
         &dir.join("compose.yaml"),
         &format!(
             "# The system's Postgres, its data in a volume of its own.
-name: fella-{name}
+name: fella-{name}-{own}
 services:
   postgres:
     image: postgres:18-alpine
@@ -416,11 +455,13 @@ FELLA_PLUGINS_DIR = "{at}/plugins"
 FELLA_PROGRAMS_NEVER = "{at}/env:{at}/key:{at}/aw"
 AW_HOME = "{at}/aw"
 
+# After a login, Docker may still be starting: this waits for it. The first
+# time, it fetches Postgres, which can take minutes.
 [[process]]
 name = "postgres"
-run = ["docker", "compose", "up"]
+run = ["sh", "-c", "until docker info >/dev/null 2>&1; do sleep 2; done; exec docker compose up"]
 ready = "tcp://127.0.0.1:{postgres}"
-ready_timeout = 300
+ready_timeout = 900
 
 # Docker opens the port before Postgres takes connections. The first time,
 # the server's and the broker's role is made, its password read inside the
@@ -458,11 +499,13 @@ env_files = ["env/broker"]
 after = ["migrate"]
 ready = "unix://{at}/broker/broker.sock"
 
-# Runs the agents, on the models Ollama serves.
+# Runs the agents, on the models Ollama serves. It needs Docker too, so it
+# starts once Postgres shows that Docker is there.
 [[process]]
 name = "agent-workspace"
 run = ["{aw_bin}", "serve", "--addr", "127.0.0.1:{aw}", "--upstream", "http://127.0.0.1:11434"]
 env_files = ["env/agent-workspace"]
+after = ["postgres"]
 ready = "http://127.0.0.1:{aw}/v1/health"
 
 [[process]]
@@ -550,7 +593,8 @@ mod tests {
 
     fn welcome(foreground: bool) -> Welcome<'static> {
         Welcome {
-            dir: "~/my-desk",
+            dir: "~/work/my-desk",
+            folder: "my-desk",
             fella: "fella",
             model: "qwen2.5:7b",
             port: 7080,
@@ -563,19 +607,15 @@ mod tests {
         let text = welcome(false).text(false);
         assert!(!text.contains('\x1b') && !text.contains('▀'), "{text}");
         assert!(text.contains(&format!("AgentFellows {}", env!("CARGO_PKG_VERSION"))));
-        assert!(text.contains("Your system is ready in ~/my-desk"));
+        assert!(text.contains("Your system is ready in ~/work/my-desk"));
+        assert!(text.contains("1   Go to its folder  cd my-desk"), "{text}");
+        assert!(text.contains("2   Start it          fella up\n"), "{text}");
         assert!(
-            text.contains("1   Start it          fella up -c ~/my-desk/fella.toml"),
-            "{text}"
-        );
-        assert!(
-            text.contains(
-                "2   Join the console  fella invite \"Your name\" -c ~/my-desk/fella.toml"
-            ),
+            text.contains("3   Join the console  fella invite \"Your name\"\n"),
             "{text}"
         );
         assert!(text.contains("http://localhost:7080 once you have joined"));
-        assert!(text.contains("~/my-desk/app.env has the address and key"));
+        assert!(text.contains("app.env in that folder has the address and key"));
         assert!(text.contains("ollama pull qwen2.5:7b"));
         assert!(text.contains("docs/coding-agents.html"));
     }
@@ -611,7 +651,7 @@ mod tests {
     fn without_launchd_the_system_starts_in_the_foreground() {
         let text = welcome(true).text(false);
         assert!(
-            text.contains("fella up --foreground -c ~/my-desk/fella.toml"),
+            text.contains("2   Start it          fella up --foreground\n"),
             "{text}"
         );
     }
@@ -631,6 +671,29 @@ mod tests {
         );
         assert_eq!(lasting(program.clone(), [other].into_iter()), program);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_typed_folder_is_taken_from_here_or_home() {
+        let (here, home) = (Path::new("/work"), Path::new("/home/ada"));
+        assert_eq!(chosen("", here, home), Path::new("/work/my-desk"));
+        assert_eq!(chosen("desk", here, home), Path::new("/work/desk"));
+        assert_eq!(chosen("~/desk", here, home), Path::new("/home/ada/desk"));
+        assert_eq!(chosen("/srv/desk", here, home), Path::new("/srv/desk"));
+    }
+
+    #[test]
+    fn two_systems_of_one_name_have_databases_of_their_own() {
+        let name = |parent: &str| {
+            let dir = folder(parent).join("desk");
+            write(&dir, MODEL, &programs(), &PORTS).unwrap();
+            let text = fs::read_to_string(dir.join("compose.yaml")).unwrap();
+            text.lines()
+                .find(|l| l.starts_with("name: fella-desk-"))
+                .unwrap()
+                .to_string()
+        };
+        assert_ne!(name("one"), name("two"));
     }
 
     fn programs() -> Programs {
