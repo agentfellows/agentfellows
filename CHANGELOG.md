@@ -2,6 +2,19 @@
 
 Every change worth knowing about to the server, its API, `fella` and the SDK, newest first. The format follows [Keep a Changelog](https://keepachangelog.com), and versions will follow [Semantic Versioning](https://semver.org): before 1.0, a minor version may change the API. [agent-shift](shift/CHANGELOG.md) keeps its own.
 
+## Unreleased
+
+### Changed
+
+- **`fella init` asks for your API key,** from Anthropic or DeepSeek, and a new system uses it: there is nothing to download first. **A local model is now asked for by name:** `fella init --model qwen2.5:7b`. Before, a system used that model unless told otherwise. The guide shows how to change the model later.
+- **`fella init`'s questions are easier to read,** and the steps of `fella up` are in colour.
+- **The installer shows the download's size and progress,** and tries again when the connection drops.
+- **`-c` can come before the command,** as in `fella -c my-desk down`.
+
+### Fixed
+
+- **`fella up` says when macOS keeps `fella` out of your Documents, Desktop or Downloads folder,** and where to allow it. Before, it waited for many minutes without a word.
+
 ## 0.6.1
 
 A first start on a laptop now shows each step and says what went wrong, and a system can run without Docker.

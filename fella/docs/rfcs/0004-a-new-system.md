@@ -15,7 +15,8 @@
 - **Without Docker, by choice** (2026-12-30). When Docker cannot be used, `init` asks; `--local` asks for it directly. Postgres 18 comes from the machine's own packages, Homebrew's on a Mac, so its security fixes do too, and its data is in the system's folder. Agent-workspace keeps its Docker sandbox setting: a coding agent's run fails without Docker, and is never run unprotected on the person's machine.
 - **A folder that has a system is refused:** its keys open a database already made.
 - **The programs** are those beside `fella`, or on the `PATH`; `--aw` names agent-workspace's.
-- **The default model is `qwen2.5:7b`.** `qwen3.5:9b` sometimes spends its whole reply thinking and answers nothing. It is the better one for agents with tools.
+- **Two questions, the folder and an API key** (2026-12-31). A new person is up without a download of several gigabytes, so the default model is a provider's: Anthropic's or DeepSeek's, told apart by the key. The key goes in agent-workspace's own file and in no other. Everything else is a flag or a page of the guide; a local model is `--model qwen2.5:7b`. Without a terminal nothing is asked, and a line in the key's place shows where it goes.
+- **The default model was `qwen2.5:7b`** until then. `qwen3.5:9b` sometimes spends its whole reply thinking and answers nothing. It is the better one for agents with tools.
 
 ## Not in this RFC
 

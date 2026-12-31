@@ -2,11 +2,12 @@
 //! Postgres on this machine. Coding agents' sandboxes always need Docker: a
 //! system without it runs every other kind of agent.
 
-use std::io::{ErrorKind, IsTerminal, Write};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+use crate::ask;
 use crate::begin::output;
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -57,28 +58,22 @@ pub fn choose() -> Result<Database, String> {
     let Err(problem) = ready() else {
         return Ok(Database::Docker);
     };
-    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+    if !ask::in_terminal() {
         return Ok(Database::Docker);
     }
-    println!("\n{problem} How would you like to run your system?\n");
-    println!("  1  Without Docker, on this computer");
-    println!("     Agents can talk, use your tools and ask for approval.");
-    println!("     Coding agents, which work with files and a shell, need Docker.");
-    println!("  2  With Docker");
-    println!("     Runs every agent. Install or open Docker before you start the system.");
-    loop {
-        print!("\nType 1 or 2: ");
-        let _ = std::io::stdout().flush();
-        let mut typed = String::new();
-        let read = std::io::stdin()
-            .read_line(&mut typed)
-            .map_err(|e| e.to_string())?;
-        match typed.trim() {
-            "1" => return local(),
-            "2" => return Ok(Database::Docker),
-            _ if read == 0 => return Err("nothing was chosen, so nothing was made".into()),
-            _ => {}
-        }
+    let options = [
+        (
+            "Without Docker, on this computer",
+            "Agents can talk, use your tools and ask for approval.\nCoding agents, which work with files and a shell, need Docker.",
+        ),
+        (
+            "With Docker",
+            "Runs every agent. Install or open Docker before you start the system.",
+        ),
+    ];
+    match ask::choose(&format!("{problem} How should your system run?"), &options)? {
+        0 => local(),
+        _ => Ok(Database::Docker),
     }
 }
 
@@ -89,8 +84,13 @@ pub fn local() -> Result<Database, String> {
         return Ok(Database::Local(found));
     }
     let brew = ["install", "postgresql@18"];
-    if has_brew() && yes("\nPostgres 18, the database, is not installed. Install it with Homebrew?")
-    {
+    if ask::in_terminal() && has_brew() && {
+        ask::heading(
+            "Postgres 18, the database, is not installed.",
+            &["Homebrew can install it now. It takes a few minutes."],
+        );
+        ask::yes_unless_no("Install it?")?
+    } {
         println!("\n$ brew {}", brew.join(" "));
         let done = Command::new("brew")
             .args(brew)
@@ -112,17 +112,6 @@ pub fn local() -> Result<Database, String> {
     Err(format!(
         "a system without Docker needs Postgres {POSTGRES}. Install it {how}\nThen run `fella init` again."
     ))
-}
-
-fn yes(question: &str) -> bool {
-    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        return false;
-    }
-    print!("{question} [Y/n] ");
-    let _ = std::io::stdout().flush();
-    let mut typed = String::new();
-    std::io::stdin().read_line(&mut typed).is_ok_and(|n| n > 0)
-        && matches!(typed.trim().to_lowercase().as_str(), "" | "y" | "yes")
 }
 
 fn has_brew() -> bool {

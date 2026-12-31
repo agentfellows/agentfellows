@@ -11,6 +11,8 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::config::Config;
+use crate::model::NO_KEY;
+use crate::paint::{BOLD, GREY, bad, good, note, paint};
 use crate::places;
 use crate::status::{self, State};
 
@@ -65,11 +67,20 @@ pub fn check(config: &Config) -> Result<(), String> {
                 command(config, "up")
             )
         })?;
-        println!("  ✓ Docker is running");
+        println!("  {} Docker is running", good());
     }
     let ollama = format!("http://{OLLAMA}");
     if config.processes.iter().any(|p| p.args.contains(&ollama)) {
         println!("  {}", ollama_says(&model(config)));
+    }
+    let no_key = |p: &crate::config::Process| p.env.iter().any(|(_, v)| v == NO_KEY);
+    if config.processes.iter().any(no_key) {
+        println!(
+            "  {} Your API key is missing, and agents need it to answer. Put it in\n    {}  as AW_UPSTREAM_API_KEY, then run  {}",
+            note(),
+            typed(&config.path.with_file_name("env").join("agent-workspace")),
+            command(config, "restart")
+        );
     }
     Ok(())
 }
@@ -108,14 +119,18 @@ fn model(config: &Config) -> String {
 fn ollama_says(model: &str) -> String {
     match ollama_tags() {
         None => format!(
-            "! Ollama is not running. The system starts without it, but agents need it to answer:\n    get it from https://ollama.com, open it, and run  ollama pull {model}"
+            "{} Ollama is not running. The system starts without it, but agents need it to answer:\n    get it from https://ollama.com, open it, and run  ollama pull {model}",
+            note()
         ),
         Some(tags) if model.is_empty() || has_model(&tags, model) => {
-            format!("✓ Ollama is running {model}")
+            format!("{} Ollama is running {model}", good())
                 .trim_end()
                 .to_string()
         }
-        Some(_) => format!("! Ollama does not have the model yet. Run  ollama pull {model}"),
+        Some(_) => format!(
+            "{} Ollama does not have the model yet. Run  ollama pull {model}",
+            note()
+        ),
     }
 }
 
@@ -151,10 +166,25 @@ pub fn wait_until_up(config: &Config, began: u64, timeout: Duration) -> Result<(
     // Each process's state as last shown, and when it first started.
     let mut shown: HashMap<String, (State, u32)> = HashMap::new();
     let mut first: HashMap<String, Instant> = HashMap::new();
+    // The system's path is a real one, with no links in it: so must home be.
+    let home = std::fs::canonicalize(places::home()).unwrap_or_default();
+    let guarded = guarded_folder(&config.path, &home);
     for turn in 0usize.. {
         std::thread::sleep(Duration::from_millis(200));
         let late = Instant::now() > deadline;
         let Some(s) = status::read(&file)?.filter(|s| s.started >= began && !s.ended) else {
+            if let Some(folder) = guarded {
+                if refused(config, began) {
+                    return Err(not_allowed(config, folder));
+                }
+                // After two seconds: a system already allowed is up sooner.
+                if turn == 10 {
+                    println!(
+                        "  {} macOS may be asking whether fella may use your {folder} folder. Click Allow.",
+                        note()
+                    );
+                }
+            }
             if late {
                 return Err(format!(
                     "the supervisor did not start. To see why:  {}",
@@ -173,7 +203,7 @@ pub fn wait_until_up(config: &Config, began: u64, timeout: Duration) -> Result<(
             if shown.insert(p.name.clone(), now) == Some(now) {
                 continue;
             }
-            let note = p.note.as_deref().unwrap_or("stopped");
+            let why = p.note.as_deref().unwrap_or("stopped");
             let name = &p.name;
             match p.state {
                 State::Starting => {
@@ -184,10 +214,14 @@ pub fn wait_until_up(config: &Config, began: u64, timeout: Duration) -> Result<(
                 }
                 state if state.lets_others_start() => {
                     let took = first.get(name).map_or(0, |t| t.elapsed().as_secs());
-                    println!("  ✓ {name:<width$}  {took}s");
+                    println!(
+                        "  {} {name:<width$}  {}",
+                        good(),
+                        paint(GREY, &format!("{took}s"))
+                    );
                 }
-                State::Restarting => println!("  ! {name:<width$}  {note}"),
-                State::Failed => println!("  ✗ {name:<width$}  {note}"),
+                State::Restarting => println!("  {} {name:<width$}  {why}", note()),
+                State::Failed => println!("  {} {name:<width$}  {why}", bad()),
                 _ => {}
             }
         }
@@ -229,6 +263,56 @@ pub fn wait_until_up(config: &Config, began: u64, timeout: Duration) -> Result<(
         }
     }
     Ok(())
+}
+
+/// The folder of `home` that macOS guards and `path` is in. A program started
+/// at login needs the person's word to read these, whatever the terminal may.
+fn guarded_folder(path: &Path, home: &Path) -> Option<&'static str> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    [
+        ("Documents", "Documents"),
+        ("Desktop", "Desktop"),
+        ("Downloads", "Downloads"),
+        ("Library/Mobile Documents", "iCloud Drive"),
+    ]
+    .into_iter()
+    .find(|(folder, _)| path.starts_with(home.join(folder)))
+    .map(|(_, name)| name)
+}
+
+/// Whether macOS kept the supervisor started since `began` from reading its
+/// system file: the last thing it wrote to its log, since then, says so.
+pub fn refused(config: &Config, began: u64) -> bool {
+    let log = places::log_dir(&config.name).join("fella.log");
+    let written = std::fs::metadata(&log)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    if written.is_none_or(|t| t.as_secs() < began) {
+        return false;
+    }
+    let bytes = std::fs::read(&log).unwrap_or_default();
+    String::from_utf8_lossy(&bytes)
+        .lines()
+        .next_back()
+        .is_some_and(|l| l.contains("fella.toml") && l.contains("Operation not permitted"))
+}
+
+fn not_allowed(config: &Config, folder: &str) -> String {
+    format!(
+        "macOS does not let fella use your {folder} folder, where this system is.
+
+To allow it: open System Settings, Privacy & Security, Files & Folders, and
+turn on {folder} under fella. This opens that page:
+
+  open \"x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders\"
+
+Then run:  {}
+Or make a system in a folder macOS does not guard, such as one in your home folder.",
+        command(config, "up")
+    )
 }
 
 fn why_failed(config: &Config, process: &str) -> String {
@@ -276,7 +360,10 @@ pub fn next_steps(config: &Config, at_login: bool) {
     } else {
         " Ctrl-C stops it."
     };
-    println!("\n{} is running.{again}\n", config.name);
+    println!(
+        "\n{}{again}\n",
+        paint(BOLD, &format!("{} is running.", config.name))
+    );
     // An AgentFellows system has a console; another system may not.
     let console = config.processes.iter().find_map(|p| {
         let serves = Path::new(&p.program).file_name()? == "fella-server"
@@ -331,6 +418,18 @@ mod tests {
         assert_eq!(end_of(log, 2), ["two", "three"]);
         assert_eq!(end_of(log, 9), ["[2Kone", "two", "three"]);
         assert!(end_of("", 3).is_empty());
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn the_folders_macos_guards_are_known() {
+        let of = |path: &str| guarded_folder(Path::new(path), Path::new("/Users/ada"));
+        assert_eq!(
+            of("/Users/ada/Documents/my-desk/fella.toml"),
+            Some("Documents")
+        );
+        assert_eq!(of("/Users/ada/DocumentsOld/fella.toml"), None);
+        assert_eq!(of("/Users/ada/work/Documents/fella.toml"), None);
     }
 
     #[test]

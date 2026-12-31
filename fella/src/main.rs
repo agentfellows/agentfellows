@@ -14,6 +14,8 @@ mod docker;
 mod init;
 mod launchd;
 mod logs;
+mod model;
+mod paint;
 mod places;
 mod plugins;
 mod ready;
@@ -37,8 +39,9 @@ const HELP: &str = "fella: run an agent system's processes on one machine
 usage: fella <command> [options]
 
 commands:
-  init [DIR] make a new AgentFellows system in DIR, or in the folder you choose;
-             --model MODEL, --aw PATH; --local to run without Docker
+  init [DIR] make a new AgentFellows system: asks for the folder and your API key;
+             --model MODEL for another model, such as Ollama's qwen2.5:7b,
+             --local to run without Docker, --aw PATH
   up         start the system now and at every login (macOS); --foreground to run here
   down       stop the system; it stays stopped until `fella up`
   restart    down, then up
@@ -153,6 +156,15 @@ fn options(args: &[String]) -> Result<Options, String> {
 }
 
 fn run(args: &[String]) -> Result<(), String> {
+    // `-c FILE` may come before the command too, as with other programs.
+    if let [option, file, command, rest @ ..] = args
+        && matches!(option.as_str(), "-c" | "--config")
+        && !command.starts_with('-')
+    {
+        let mut in_order = vec![command.clone(), option.clone(), file.clone()];
+        in_order.extend_from_slice(rest);
+        return run(&in_order);
+    }
     let Some((command, rest)) = args.split_first() else {
         print!("{HELP}");
         return Ok(());
@@ -388,7 +400,13 @@ fn start(config: &Config) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let began = status::now();
     launchd::install(config, &exe)?;
-    finish(config, began)
+    let done = finish(config, began);
+    // Refused its folder, the supervisor would be started again and again,
+    // for nothing.
+    if done.is_err() && begin::refused(config, began) {
+        launchd::remove(&config.name)?;
+    }
+    done
 }
 
 fn finish(config: &Config, began: u64) -> Result<(), String> {

@@ -81,14 +81,14 @@ echo "4. up shows each process, and how to go on"
 python3 ../in-terminal.py fella up --foreground >../up.log 2>&1 &
 pid=$!
 tries=0
-until grep -q "is running. Ctrl-C stops it" ../up.log; do
+until grep -q "Ctrl-C stops it\." ../up.log; do
 	tries=$((tries + 1))
 	[ $tries -lt 300 ] || fail "not up after five minutes"
 	kill -0 "$pid" 2>/dev/null || fail "up ended"
 	sleep 1
 done
 for process in postgres database migrate project broker agent-workspace server; do
-	grep -q "✓ $process " ../up.log || fail "no line for $process"
+	grep -q "✓.* $process " ../up.log || fail "no line for $process"
 done
 
 echo "5. the server answers, and a person can be invited"
