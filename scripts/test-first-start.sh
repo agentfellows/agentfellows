@@ -148,7 +148,7 @@ done
 touch setup.log
 until [ -s port ]; do sleep 1; done
 unset SSH_CONNECTION
-DISPLAY=:0 ANSWERS="second|a-key|http://127.0.0.1:$(cat port)|a-model" \
+DISPLAY=:0 ANSWERS="second|another|http://127.0.0.1:$(cat port)|a-model|a-key" \
 	python3 in-terminal.py fella init --foreground $local >setup.log 2>&1 &
 pid=$!
 tries=0

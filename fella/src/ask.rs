@@ -5,6 +5,7 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::process::{Command, Stdio};
 
 use crate::paint::{BOLD, GREY, paint};
+use crate::pick::{self, Item, Picked};
 
 /// Whether there is a person to ask: the input is a terminal, not a pipe
 /// or a file, as when a script or CI runs fella.
@@ -55,28 +56,25 @@ pub fn line(prompt: &str) -> Result<String, String> {
 }
 
 /// Asks for one of `options`, each a name and what it means, and answers its
-/// place in the list. Enter takes the first.
+/// place in the list.
 pub fn choose(question: &str, options: &[(&str, &str)]) -> Result<usize, String> {
-    heading(question, &[]);
-    for (n, (name, meaning)) in options.iter().enumerate() {
-        println!("\n  {}  {name}", paint(BOLD, &(n + 1).to_string()));
-        for line in meaning.lines() {
-            println!("     {}", paint(GREY, line));
-        }
+    // What a choice means can take lines, so it stands above the list.
+    let mut help = Vec::new();
+    for (name, meaning) in options {
+        help.push(format!("{name}:"));
+        help.extend(meaning.lines().map(|line| format!("  {line}")));
     }
-    let numbers: Vec<String> = (1..=options.len()).map(|n| n.to_string()).collect();
-    let prompt = format!("\n  Type {}. Enter takes 1. ", numbers.join(" or "));
-    loop {
-        let typed = line(&prompt)?;
-        if typed.is_empty() {
-            return Ok(0);
-        }
-        // `parse` fails on anything that is not a number, which is asked
-        // again, as a number out of the list is.
-        match typed.parse::<usize>() {
-            Ok(n) if (1..=options.len()).contains(&n) => return Ok(n - 1),
-            _ => {}
-        }
+    let help: Vec<&str> = help.iter().map(String::as_str).collect();
+    let items: Vec<Item> = options
+        .iter()
+        .map(|(name, _)| Item {
+            name: name.to_string(),
+            note: String::new(),
+        })
+        .collect();
+    match pick::pick(question, &help, &items, false)? {
+        Picked::Listed(n) => Ok(n),
+        Picked::Typed(name) => Err(format!("{name} is not in the list")),
     }
 }
 

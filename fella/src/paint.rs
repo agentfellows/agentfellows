@@ -3,12 +3,13 @@
 
 use std::io::IsTerminal;
 
-// ANSI escape codes. The two named colours are the terminal's own, so they
+// ANSI escape codes. The named colours are the terminal's own, so they
 // suit its theme.
 pub const BOLD: &str = "\x1b[1m";
 pub const GREEN: &str = "\x1b[32m";
 pub const RED: &str = "\x1b[31m";
 pub const YELLOW: &str = "\x1b[33m";
+pub const CYAN: &str = "\x1b[36m";
 pub const GREY: &str = "\x1b[38;2;128;128;128m";
 pub const RESET: &str = "\x1b[0m";
 

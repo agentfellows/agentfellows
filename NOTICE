@@ -20,6 +20,10 @@ In the programs
   Copyright (c) 2026 Kannan Kalidasan. MIT License, in full below.
   aw holds a copy of its table of model prices.
 
+  models.dev (https://github.com/anomalyco/models.dev)
+  Copyright (c) 2025 models.dev. MIT License, with the words below.
+  fella holds a part of its list of models and their prices.
+
   webauthn-rs (https://github.com/kanidm/webauthn-rs)
   By the webauthn-rs authors. Mozilla Public License 2.0
   (https://mozilla.org/MPL/2.0/). fella-server checks passkeys with it,

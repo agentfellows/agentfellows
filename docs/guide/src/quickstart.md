@@ -31,9 +31,9 @@ If you would rather build it yourself, see [Build from source](#build-from-sourc
 `fella init` takes you through four steps, and ends with the console open in your browser:
 
 1. **Folder.** Everything the system keeps goes in one folder. Press Enter for `my-desk`, in the folder you are in, or type another.
-2. **Model.** Paste your provider's API key. It is tried with the provider right away, so you know that it works. With an Anthropic key, agents use `claude-sonnet-5-5`; for any other provider, it also asks for the provider's address and the model's name.
+2. **Model.** Choose your provider and a model from the lists, with the arrow keys or by typing part of a name, then paste your API key. It is tried with the provider right away, so you know that it works. New agents start with this model, and each can use another later.
 3. **Start.** Each part of the system shows a ✓ as it comes up. The first time, this downloads Postgres, so give it a minute.
-4. **Console.** You are invited as an admin, and the console opens. Choose how you sign in, such as your fingerprint, and make your first agent under **Agents**, **New agent**.
+4. **Console.** You are invited as an admin, and the console opens. Choose how you sign in, such as your fingerprint. The Overview then shows your first steps, starting with your first agent.
 
 On a Mac, the system runs in the background from then on, and starts again each time you log in. On Linux it runs in that terminal until Ctrl-C stops it, so use a second terminal for the steps below.
 
@@ -122,7 +122,7 @@ The link works once, within 24 hours. The page makes a passkey for them, which c
 
 ## Another model
 
-`--model` names another model when you make a system. For a different one from Anthropic or DeepSeek, `fella init` still asks for your key:
+You choose the model for new agents at setup, and each agent can use another later, in its settings in the console. `--model` skips the question for an Anthropic or DeepSeek model:
 
 ```sh
 fella init my-desk --model claude-opus-5-5
@@ -157,7 +157,9 @@ To move a system you already have to a local model:
 
 ### Another provider
 
-Any provider whose API is compatible with Anthropic's Messages API works: paste its key, then give `fella init` the provider's address and the model's name when it asks. OpenAI's and Google's own APIs work differently, and can't be used yet. If budgets should count a model's exact cost, put its price in `aw/prices.toml`; a model without one is counted at the highest price known.
+`fella init` lists Anthropic, DeepSeek, Moonshot AI, MiniMax and OpenRouter. OpenRouter also serves OpenAI's and Google's models, whose own APIs use another format and can't be used directly yet.
+
+Any other provider works if it takes Anthropic's Messages format, often called "Anthropic-compatible". Choose **Another provider**, then give its address and the model's name. If budgets should count that model's exact cost, put its price in `aw/prices.toml`; a model without one is counted at the highest price known.
 
 ## Build from source
 

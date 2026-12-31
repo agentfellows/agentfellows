@@ -17,6 +17,7 @@ mod launchd;
 mod logs;
 mod model;
 mod paint;
+mod pick;
 mod places;
 mod plugins;
 mod ready;
@@ -40,7 +41,7 @@ const HELP: &str = "fella: run an agent system's processes on one machine
 usage: fella <command> [options]
 
 commands:
-  init [DIR] make a new AgentFellows system: asks for its folder and your API key,
+  init [DIR] make a new AgentFellows system: asks for its folder, a model and your API key,
              starts it and opens the console; --model MODEL for another model,
              such as Ollama's qwen2.5:7b, --local to run without Docker,
              --no-start to make it only, --foreground, --aw PATH

@@ -7,10 +7,13 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use serde::Deserialize;
+
 use crate::ask;
 use crate::config::Config;
 use crate::keystore;
 use crate::paint::{bad, good, note};
+use crate::pick::{self, Item, Picked};
 
 /// Where Ollama answers on this machine.
 const OLLAMA: &str = "http://127.0.0.1:11434";
@@ -21,31 +24,77 @@ pub const KEY: &str = "AW_UPSTREAM_API_KEY";
 /// What stands where the key goes until a person puts theirs there.
 pub const NO_KEY: &str = "put-your-api-key-here";
 
-/// A company whose models take Anthropic's Messages API.
-#[derive(Clone, Copy)]
+/// A company whose models take Anthropic's Messages format, with the key in
+/// the `x-api-key` header, as agent-workspace sends it.
+#[derive(Debug)]
 struct Provider {
-    /// How the names of its models start.
-    models: &'static str,
+    name: &'static str,
     url: &'static str,
-    /// The model used unless another is named.
-    offered: &'static str,
+    /// Where a person makes a key.
+    keys: &'static str,
+    /// Its models in `models.json`.
+    list: &'static str,
 }
 
 const ANTHROPIC: Provider = Provider {
-    models: "claude-",
+    name: "Anthropic",
     url: "https://api.anthropic.com",
-    offered: "claude-sonnet-5-5",
+    keys: "https://platform.claude.com/settings/keys",
+    list: "anthropic",
 };
 
 const DEEPSEEK: Provider = Provider {
-    models: "deepseek-",
+    name: "DeepSeek",
     url: "https://api.deepseek.com/anthropic",
-    offered: "deepseek-flash",
+    keys: "https://platform.deepseek.com/api_keys",
+    list: "deepseek",
 };
+
+/// The providers offered, in order.
+const PROVIDERS: [&Provider; 5] = [
+    &ANTHROPIC,
+    &DEEPSEEK,
+    &Provider {
+        name: "Moonshot AI (Kimi)",
+        url: "https://api.moonshot.ai/anthropic",
+        keys: "https://platform.kimi.ai/console/api-keys",
+        list: "moonshotai",
+    },
+    &Provider {
+        name: "MiniMax",
+        url: "https://api.minimax.io/anthropic",
+        keys: "https://platform.minimax.io/console/keys",
+        list: "minimax",
+    },
+    &Provider {
+        name: "OpenRouter",
+        url: "https://openrouter.ai/api",
+        keys: "https://openrouter.ai/settings/keys",
+        list: "openrouter",
+    },
+];
+
+/// Each provider's models, the one to offer first at the top, written by
+/// `scripts/update-models.py`.
+const MODELS: &str = include_str!("models.json");
+
+/// A model in the list, with its price in dollars for a million tokens.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Listed {
+    pub id: String,
+    pub input: f64,
+    pub output: f64,
+    pub cache_read: f64,
+    pub cache_write: f64,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model {
     pub name: String,
+    /// Who serves it, as people call them.
+    pub provider: String,
+    /// The provider's models, to choose from later.
+    pub listed: Vec<Listed>,
     /// The address of what serves it.
     pub url: String,
     pub key: String,
@@ -58,6 +107,8 @@ impl Model {
     pub fn ollama(name: &str) -> Model {
         Model {
             name: name.into(),
+            provider: "Ollama".into(),
+            listed: Vec::new(),
             url: OLLAMA.into(),
             // Ollama reads no key, but agent-workspace wants one.
             key: "ollama".into(),
@@ -68,85 +119,123 @@ impl Model {
     pub fn is_local(&self) -> bool {
         self.url == OLLAMA
     }
+
+    /// The models a new agent can choose from, this one first.
+    pub fn offered(&self) -> Vec<&str> {
+        let others = self.listed.iter().map(|m| m.id.as_str());
+        std::iter::once(self.name.as_str())
+            .chain(others.filter(|id| *id != self.name))
+            .collect()
+    }
+
+    /// The prices agent-workspace needs so that a budget counts what a model
+    /// costs: a model it has no price for counts as the dearest there is.
+    /// Its own table has DeepSeek's, which double at busy hours.
+    pub fn prices(&self) -> &[Listed] {
+        if self.url == DEEPSEEK.url {
+            &[]
+        } else {
+            &self.listed
+        }
+    }
 }
 
 impl Provider {
-    fn model(&self, name: Option<&str>, key: String) -> Model {
+    fn models(&self) -> Vec<Listed> {
+        // A test reads the whole file, so it is never wrong here.
+        serde_json::from_str::<serde_json::Value>(MODELS)
+            .ok()
+            .and_then(|all| serde_json::from_value(all[self.list].clone()).ok())
+            .unwrap_or_default()
+    }
+
+    /// Its model called `name`, or the first it offers.
+    fn model(&self, name: Option<&str>) -> Model {
+        let listed = self.models();
         Model {
-            name: name.unwrap_or(self.offered).into(),
+            name: name.unwrap_or(&listed[0].id).into(),
+            provider: self.name.into(),
             url: self.url.into(),
-            key,
+            key: NO_KEY.into(),
             kept: None,
+            listed,
         }
     }
 }
 
-/// The model a new system uses. A person is asked for their provider's key;
-/// an Anthropic key says whose it is, and for any other the provider's
-/// address and model are asked too.
+/// The model a new system uses. A person chooses a provider and one of its
+/// models, then gives their key. With `--model`, its name says whose it is.
 pub fn choose(named: Option<&str>) -> Result<Model, String> {
-    let provider = match named {
-        Some(name) if name.starts_with(ANTHROPIC.models) => Some(ANTHROPIC),
-        Some(name) if name.starts_with(DEEPSEEK.models) => Some(DEEPSEEK),
+    let named = match named {
+        Some(name) if name.starts_with("claude-") => Some(ANTHROPIC.model(Some(name))),
+        Some(name) if name.starts_with("deepseek-") => Some(DEEPSEEK.model(Some(name))),
         Some(name) => return Ok(Model::ollama(name)),
         None => None,
     };
+    if !ask::in_terminal() {
+        return Ok(named.unwrap_or_else(|| ANTHROPIC.model(None)));
+    }
     let mut tried = false;
     loop {
-        let key = if ask::in_terminal() {
-            ask_key(&mut tried)?
-        } else {
-            None
+        let mut model = match &named {
+            Some(model) => model.clone(),
+            None => ask_model()?,
         };
-        let model = of_key(named, provider, key)?;
-        if model.key == NO_KEY || accepted(&model)? {
-            return Ok(model);
+        loop {
+            match ask_key(&model, &mut tried)? {
+                Some(key) => model.key = key,
+                None => return Ok(model),
+            }
+            match accepted(&model)? {
+                Answer::GoOn => return Ok(model),
+                Answer::OtherKey => {}
+                Answer::OtherModel => break,
+            }
         }
     }
 }
 
-fn of_key(
-    named: Option<&str>,
-    provider: Option<Provider>,
-    key: Option<String>,
-) -> Result<Model, String> {
-    Ok(match (key, provider) {
-        // The key is still to come: which model it is for can be changed too.
-        (None, provider) => provider
-            .unwrap_or(ANTHROPIC)
-            .model(named, NO_KEY.to_string()),
-        (Some(key), Some(provider)) => provider.model(named, key),
-        (Some(key), None) if key.starts_with("sk-ant-") => ANTHROPIC.model(None, key),
-        // A key must not be sent to a company it is not from, so its owner
-        // says whose it is.
-        (Some(key), None) => ask_provider(key)?,
-    })
+/// What a person does after a key was tried.
+enum Answer {
+    GoOn,
+    OtherKey,
+    /// Back to the first question.
+    OtherModel,
 }
 
 /// Tries the key with the provider, so a wrong one is found now and not in
-/// an agent's first run. Whether to go on with it.
-fn accepted(model: &Model) -> Result<bool, String> {
-    println!("  Trying it with your provider...");
+/// an agent's first run.
+fn accepted(model: &Model) -> Result<Answer, String> {
+    println!("  Trying it with {}...", model.provider);
     match try_key(model) {
         Tried::Works => {
             println!("  {} It works. Agents will use {}", good(), model.name);
-            Ok(true)
+            Ok(Answer::GoOn)
         }
         Tried::Refused(why) => {
-            println!("  {} Your provider did not accept this key: {why}", bad());
-            Ok(false)
+            println!(
+                "  {} {} did not accept this key: {why}",
+                bad(),
+                model.provider
+            );
+            Ok(Answer::OtherKey)
         }
         // Such as an account with no credit, or a model it does not have.
         Tried::Problem(why) => {
-            println!("  {} Your provider answered: {why}", note());
-            ask::yes_unless_no("Go on with this key?")
+            println!("  {} {} answered: {why}", note(), model.provider);
+            Ok(if ask::yes_unless_no("Go on with this model and key?")? {
+                Answer::GoOn
+            } else {
+                Answer::OtherModel
+            })
         }
         Tried::NoAnswer => {
             println!(
-                "  {} Your provider could not be reached, so the key is not checked.",
-                note()
+                "  {} {} could not be reached, so the key is not checked.",
+                note(),
+                model.provider
             );
-            Ok(true)
+            Ok(Answer::GoOn)
         }
     }
 }
@@ -214,11 +303,12 @@ fn reason(body: &str, status: &str) -> String {
 /// The key a person pastes, or nothing when they leave it for later. One
 /// already in the environment is used without a question, once: `tried` says
 /// it was, and the provider refused it.
-fn ask_key(tried: &mut bool) -> Result<Option<String>, String> {
+fn ask_key(model: &Model, tried: &mut bool) -> Result<Option<String>, String> {
     // Set where fella was started, it is the person's own choice of place.
     if let Ok(key) = std::env::var(KEY)
         && !*tried
         && plain(&key)
+        && !of_another(&key, model)
     {
         *tried = true;
         println!("  {} Your API key is set in {KEY}", good());
@@ -243,56 +333,139 @@ fn ask_key(tried: &mut bool) -> Result<Option<String>, String> {
     } else {
         "No key yet? Press Enter.".to_string()
     };
+    let provider = PROVIDERS.iter().find(|p| p.url == model.url);
+    let make = match provider {
+        Some(provider) => format!("Make one at {}", provider.keys),
+        None => "Your provider's website has it.".to_string(),
+    };
     ask::heading(
-        "Your model provider's API key",
-        &[
-            "Agents think with a model from a provider, such as Anthropic, on your account.",
-            &place,
-            "It stays hidden as you paste.",
-            &later,
-        ],
+        &format!("Paste your {} API key", model.provider),
+        &[&make, &place, "It stays hidden as you paste.", &later],
     );
     loop {
         let key = ask::secret("  ")?;
         if key.is_empty() {
             return Ok(None);
         }
-        if plain(&key) {
+        if of_another(&key, model) {
+            println!(
+                "  That key is Anthropic's, so it was not sent. Paste one from {}.",
+                model.provider
+            );
+        } else if plain(&key) {
             return Ok(Some(key));
+        } else {
+            println!("  A key has no spaces or quotes. Try again.");
         }
-        println!("  A key has no spaces or quotes. Try again.");
     }
 }
 
-fn ask_provider(key: String) -> Result<Model, String> {
-    ask::heading(
-        "Where does your provider answer?",
+/// Whether a key is Anthropic's and the model another listed provider's: a
+/// key must not be sent to a company it is not from.
+fn of_another(key: &str, model: &Model) -> bool {
+    key.starts_with("sk-ant-")
+        && model.url != ANTHROPIC.url
+        && PROVIDERS.iter().any(|p| p.url == model.url)
+}
+
+/// Asks for a provider, then for one of its models.
+fn ask_model() -> Result<Model, String> {
+    let mut items: Vec<Item> = PROVIDERS
+        .iter()
+        .map(|p| Item {
+            name: p.name.into(),
+            note: p.url.into(),
+        })
+        .collect();
+    items.push(Item {
+        name: "Another provider".into(),
+        note: "You give its address and the model's name".into(),
+    });
+    let picked = pick::pick(
+        "Which provider should your agents use?",
         &[
-            &format!(
-                "The address of its Anthropic-compatible API, such as {}",
-                DEEPSEEK.url
-            ),
-            "OpenAI's and Google's own APIs work differently, and cannot be used yet.",
+            "Agents think with a provider's model, on your own account there.",
+            "For OpenAI's and Google's models, choose OpenRouter.",
+        ],
+        &items,
+        false,
+    )?;
+    let Picked::Listed(n) = picked else {
+        return Err("no provider was chosen".into());
+    };
+    match PROVIDERS.get(n) {
+        Some(provider) => ask_which(provider),
+        None => ask_address(),
+    }
+}
+
+fn ask_which(provider: &Provider) -> Result<Model, String> {
+    let items: Vec<Item> = provider
+        .models()
+        .iter()
+        .map(|m| Item {
+            name: m.id.clone(),
+            note: format!("${:.2} in, ${:.2} out", m.input, m.output),
+        })
+        .collect();
+    loop {
+        let picked = pick::pick(
+            "Which model should your agents start with?",
+            &[
+                "Each agent can use another later. Prices are for a million tokens, about",
+                "750,000 words, and may have changed. A newer model? Type its name.",
+            ],
+            &items,
+            true,
+        )?;
+        match picked {
+            Picked::Listed(n) => return Ok(provider.model(Some(&items[n].name))),
+            Picked::Typed(name) if model_name(&name) => return Ok(provider.model(Some(&name))),
+            Picked::Typed(_) => println!("  A model's name has no quotes or commas."),
+        }
+    }
+}
+
+/// A model's name is written into quoted lines, and into a list with commas.
+fn model_name(name: &str) -> bool {
+    plain(name) && !name.contains(',')
+}
+
+fn ask_address() -> Result<Model, String> {
+    ask::heading(
+        "What is the provider's address?",
+        &[
+            "Its web address for Anthropic's Messages format. Look for",
+            "\"Anthropic-compatible\" or \"Claude Code\" in the provider's documentation.",
+            &format!("For example, DeepSeek's is {}", DEEPSEEK.url),
         ],
     );
     let url = until(address)?;
-    let offered = (url == DEEPSEEK.url).then_some(DEEPSEEK.offered);
-    let help = match offered {
-        Some(model) => format!("Press Enter for {model}, or type another."),
-        None => "Its name, as your provider writes it.".to_string(),
-    };
-    ask::heading("Which model should agents use?", &[&help]);
-    let name = until(|typed| match offered {
-        Some(model) if typed.is_empty() => Ok(model.to_string()),
-        _ if plain(typed) => Ok(typed.to_string()),
-        _ => Err("Type the model's name.".into()),
+    ask::heading(
+        "Which model should your agents start with?",
+        &["Its name, as your provider writes it."],
+    );
+    let name = until(|typed| {
+        if model_name(typed) {
+            Ok(typed.to_string())
+        } else {
+            Err("Type the model's name.".into())
+        }
     })?;
     Ok(Model {
         name,
+        provider: host(&url),
+        listed: Vec::new(),
         url,
-        key,
+        key: NO_KEY.into(),
         kept: None,
     })
+}
+
+/// The name in an address, for a provider that is not in the list.
+fn host(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.split(['/', ':']).next().unwrap_or(rest).to_string()
 }
 
 /// Asks for a line until `read` takes it, saying each time why it did not.
@@ -312,7 +485,12 @@ fn address(typed: &str) -> Result<String, String> {
         .or(typed.strip_prefix("http://127.0.0.1:"))
         .or(typed.strip_prefix("http://localhost:"));
     match rest {
-        Some(rest) if plain(rest) => Ok(typed.trim_end_matches('/').into()),
+        Some(rest) if plain(rest) => {
+            let url = typed.trim_end_matches('/');
+            // Often copied whole: agent-workspace adds the end itself.
+            let url = url.trim_end_matches("/messages").trim_end_matches("/v1");
+            Ok(url.into())
+        }
         _ => Err("Type an address that starts with https://".into()),
     }
 }
@@ -449,7 +627,7 @@ mod tests {
     fn a_models_name_says_who_serves_it() {
         let of = |name| choose(name).unwrap();
         assert_eq!(of(Some("qwen2.5:7b")), Model::ollama("qwen2.5:7b"));
-        assert_eq!(of(None), ANTHROPIC.model(None, NO_KEY.into()));
+        assert_eq!(of(None), ANTHROPIC.model(None));
         assert_eq!(of(Some("deepseek-flash")).url, DEEPSEEK.url);
         assert!(!of(None).is_local());
     }
@@ -458,6 +636,11 @@ mod tests {
     fn a_key_goes_only_to_a_safe_address() {
         assert_eq!(address("https://a.example/").unwrap(), "https://a.example");
         assert!(address("http://127.0.0.1:8080").is_ok());
+        let whole = address("https://a.example/api/v1/messages");
+        assert_eq!(whole.unwrap(), "https://a.example/api");
+        let deepseek = DEEPSEEK.model(None);
+        assert!(of_another("sk-ant-1", &deepseek) && !of_another("sk-1", &deepseek));
+        assert!(!of_another("sk-ant-1", &ANTHROPIC.model(None)));
         for bad in [
             "",
             "http://a.example",
@@ -467,6 +650,20 @@ mod tests {
         ] {
             assert!(address(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn every_provider_has_models_to_offer() {
+        for provider in PROVIDERS {
+            let models = provider.models();
+            assert!(!models.is_empty(), "{}", provider.name);
+            assert!(models.iter().all(|m| model_name(&m.id)), "{models:?}");
+            // The first is the one chosen, and none is named twice.
+            let last = provider.model(Some(&models[models.len() - 1].id));
+            assert_eq!(last.offered()[0], last.name);
+            assert_eq!(last.offered().len(), models.len());
+        }
+        assert_eq!(host("https://api.example.com:8443/v1"), "api.example.com");
     }
 
     #[test]
