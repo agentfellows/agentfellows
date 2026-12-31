@@ -3,6 +3,7 @@
 // or after `wait` seconds, so the page asks again at once and is never
 // more than a moment behind.
 
+import { runSeen } from "./getting-started.js";
 import { access, api, fresh } from "./api.js";
 import { runCanvases } from "./canvases.js";
 import { runCommands } from "./commands.js";
@@ -182,6 +183,7 @@ function fact(term, value) {
  * @param {Context} context
  */
 export async function run(main, { signal, params }) {
+  runSeen();
   const [id] = params;
   const who = await names(api);
   const facts = h("dl", { class: "facts" });
