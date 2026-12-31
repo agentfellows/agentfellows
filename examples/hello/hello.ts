@@ -38,7 +38,7 @@ async function agent(): Promise<string> {
   // Where its model is: agent-workspace, with the key the server holds.
   const { profiles } = await orThrow(fella.GET("/v1/profiles"));
   const profile =
-    profiles.find((p) => p.name === "Local") ??
+    profiles[0] ??
     (await orThrow(
       fella.POST("/v1/profiles", {
         body: {

@@ -97,7 +97,7 @@ async def set_up(fella: AsyncClient, s: Settings) -> str:
             await fella.add_tool(kind="webhook", url=f"{s.app_url}/tools/{tool['name']}", **tool)
 
     profiles = (await fella.list_profiles())["profiles"]
-    profile = next((p for p in profiles if p["name"] == "Local"), None)
+    profile = next(iter(profiles), None)
     if profile is None:
         profile = await fella.create_profile(
             name="Local", kind="compatible", service_url=s.aw_url, key_env=s.aw_key_env

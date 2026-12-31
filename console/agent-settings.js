@@ -150,7 +150,7 @@ export async function agentSettings(main, { signal, go, params }) {
   const runsOn = select(
     "runs_on",
     [
-      ["profile", "A provider profile and a model"],
+      ["profile", "A provider and a model"],
       ["tier", "A compute tier"],
     ],
     onTier ? "tier" : "profile",
@@ -162,20 +162,34 @@ export async function agentSettings(main, { signal, go, params }) {
       : tiers.map((/** @type {any} */ t) => [String(t.tier), `Tier ${t.tier}: ${t.model}`]),
     onTier ? String(s.tier) : "",
   );
+  // A new agent starts on the project's first provider with models to offer,
+  // the one chosen when the system was set up, and on its first model.
+  const first = profiles.find((/** @type {any} */ p) => p.models?.length) ?? profiles[0];
+  const start = a.unset && !onTier ? first : undefined;
   const profile = select(
     "profile_id",
-    [["", "Choose a profile"], ...profiles.map((/** @type {any} */ p) => [p.id, p.name])],
-    s.profile_id ?? "",
+    [["", "Choose a provider"], ...profiles.map((/** @type {any} */ p) => [p.id, p.name])],
+    s.profile_id ?? start?.id ?? "",
   );
   const model = /** @type {HTMLInputElement} */ (
-    h("input", { name: "model", id: "model", value: s.model ?? "", placeholder: "claude-sonnet-5-5", spellcheck: "false" })
+    h("input", { name: "model", id: "model", list: "models", value: s.model ?? start?.models?.[0] ?? "", placeholder: "The model's name", autocomplete: "off", spellcheck: "false" })
   );
+  const offered = h("datalist", { id: "models" });
+  /** @returns {string[]} the chosen provider's models */
+  const modelsOf = () => profiles.find((/** @type {any} */ p) => p.id === profile.value)?.models ?? [];
+  const showModels = () => offered.replaceChildren(...modelsOf().map((m) => h("option", { value: m })));
+  showModels();
+  // One provider's model is not another's.
+  profile.addEventListener("change", () => {
+    showModels();
+    model.value = modelsOf()[0] ?? "";
+  });
   const tierFields = h("div", { class: "fields" }, field("tier", "Tier", tier));
   const profileFields = h(
     "div",
     { class: "fields" },
-    field("profile_id", "Provider profile", profile),
-    field("model", "Model", model, "As the profile's service names it."),
+    field("profile_id", "Model provider", profile, h("span", {}, "Added on the ", h("a", { href: "/models" }, "Models page"), ".")),
+    field("model", "Model", h("div", {}, model, offered), "Pick one from the list, or type any other your provider has."),
   );
   const showRunsOn = () => {
     tierFields.hidden = runsOn.value !== "tier";
@@ -187,14 +201,15 @@ export async function agentSettings(main, { signal, go, params }) {
   const harness = select(
     "harness",
     HARNESSES.map((x) => [x, x]),
-    s.harness ?? "pi",
+    // `talk` needs no sandbox, so a first agent works without Docker too.
+    s.harness ?? "talk",
   );
   const effort = select("effort", EFFORTS, s.effort ?? "");
   const builtins = select(
     "builtins",
     LEVELS.map(([value, label]) => [value, label]),
     // Absent, the server gives `guarded` where it can (RFC 0066 step 5).
-    s.builtins ?? (GUARDED_HARNESSES.includes(s.harness ?? "pi") ? "guarded" : "shell"),
+    s.builtins ?? (GUARDED_HARNESSES.includes(s.harness ?? "talk") ? "guarded" : "shell"),
   );
   const levelHelp = h("p", { class: "help" });
   const showLevel = () => {
@@ -207,7 +222,18 @@ export async function agentSettings(main, { signal, go, params }) {
     );
   };
   builtins.addEventListener("change", showLevel);
-  harness.addEventListener("change", showLevel);
+  // Until a person chooses, a new agent's commands are decided first wherever
+  // its harness can have that.
+  let levelChosen = !a.unset;
+  builtins.addEventListener("change", () => {
+    levelChosen = true;
+  });
+  harness.addEventListener("change", () => {
+    if (!levelChosen) {
+      builtins.value = GUARDED_HARNESSES.includes(harness.value) ? "guarded" : "shell";
+    }
+    showLevel();
+  });
   showLevel();
 
   const subagents = select(
@@ -296,7 +322,7 @@ export async function agentSettings(main, { signal, go, params }) {
   );
   instructions.value = s.instructions ?? "";
 
-  const budget = number("daily_budget_usd", s.daily_budget_usd ?? 0, { min: "0", step: "0.01" });
+  const budget = number("daily_budget_usd", s.daily_budget_usd ?? 1, { min: "0.01", step: "0.01" });
   const minutes = number("run_minutes", s.run_minutes || 15, { min: "1", step: "1" });
   const perDay = number("runs_per_day", s.runs_per_day ?? 0, { min: "0", step: "1" });
 
@@ -385,7 +411,7 @@ export async function agentSettings(main, { signal, go, params }) {
   hosts.value = (s.hosts ?? []).join("\n");
 
   const problems = h("div");
-  const save = h("button", { type: "submit" }, `Save as revision ${a.revision + 1}`);
+  const save = h("button", { type: "submit" }, a.unset ? "Save" : `Save as revision ${a.revision + 1}`);
   const form = /** @type {HTMLFormElement} */ (
     h(
       "form",
@@ -427,7 +453,7 @@ export async function agentSettings(main, { signal, go, params }) {
               field("runs_on", "Runs on", runsOn),
               tierFields,
               profileFields,
-              field("harness", "Harness", harness, "The program that runs the model and its tools."),
+              field("harness", "Harness", harness, "The program that runs the model and its tools. talk answers and uses its tools. The others also run commands and write files, in a sandbox, which needs Docker."),
               field("effort", "Effort", effort, "How hard the model thinks, for a model that takes it."),
             ),
           ),
@@ -485,7 +511,7 @@ export async function agentSettings(main, { signal, go, params }) {
             h(
               "div",
               { class: "fields" },
-              field("daily_budget_usd", "Budget a day, in dollars", budget),
+              field("daily_budget_usd", "Budget a day, in dollars", budget, "It stops for the day once it has spent this."),
               field("run_minutes", "Longest run, in minutes", minutes),
               field("runs_per_day", "Runs a day", perDay, "0 follows the project's limit."),
             ),
@@ -501,6 +527,14 @@ export async function agentSettings(main, { signal, go, params }) {
     )
   );
 
+  /** @param {string | null} why */
+  const notSaved = (why) => {
+    problems.replaceChildren(
+      h("div", { class: "callout bad", role: "alert" }, icon("alert"), h("div", {}, h("b", {}, "Not saved"), h("p", {}, why))),
+    );
+    problems.scrollIntoView({ block: "center" });
+  };
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     problems.replaceChildren();
@@ -508,6 +542,13 @@ export async function agentSettings(main, { signal, go, params }) {
     const ticked = (name) =>
       [...form.querySelectorAll(`input[name="${name}"]:checked`)].map((x) => /** @type {HTMLInputElement} */ (x).value);
     const tierChosen = runsOn.value === "tier";
+    // Said here in the form's own words, and beside the field.
+    const missing = tierChosen ? null : !profile.value ? profile : !model.value.trim() ? model : null;
+    if (missing) {
+      notSaved(missing === profile ? "Choose a model provider." : "Name the model it runs on.");
+      missing.focus();
+      return;
+    }
     const body = {
       instructions: instructions.value,
       tier: tierChosen && tier.value !== "" ? Number(tier.value) : null,
@@ -539,15 +580,14 @@ export async function agentSettings(main, { signal, go, params }) {
       go(`/agents/${id}`);
     } catch (e) {
       save.removeAttribute("disabled");
-      problems.replaceChildren(
-        h("div", { class: "callout bad", role: "alert" }, icon("alert"), h("div", {}, h("b", {}, "Not saved"), h("p", {}, failure(e).textContent))),
-      );
-      problems.scrollIntoView({ block: "center" });
+      notSaved((failure(e).textContent ?? "").replace(/^invalid: /, ""));
     }
   });
 
   main.replaceChildren(
-    pageHead({ title: a.unset ? `Set up ${m.name}` : `Edit ${m.name}`, back: [`/agents/${id}`, m.name], sub: "Saved as its next revision. Runs already going keep the settings they started with." }),
+    pageHead({ title: a.unset ? `Set up ${m.name}` : `Edit ${m.name}`, back: [`/agents/${id}`, m.name], sub: a.unset
+        ? "Say what it is for. The rest is filled in to start with, and you can change it at any time."
+        : "Saved as its next revision. Runs already going keep the settings they started with." }),
     problems,
     form,
   );

@@ -614,6 +614,7 @@ class Client(SyncBase):
         id: str | Omit = OMIT,
         upstream: str | Omit = OMIT,
         hosts: list[str] | Omit = OMIT,
+        models: list[str] | Omit = OMIT,
     ) -> t.Profile:
         """Create a provider profile.
 
@@ -632,6 +633,7 @@ class Client(SyncBase):
                 "key_env": key_env,
                 "upstream": upstream,
                 "hosts": hosts,
+                "models": models,
             },
         )
 
@@ -4033,6 +4035,7 @@ class AsyncClient(AsyncBase):
         id: str | Omit = OMIT,
         upstream: str | Omit = OMIT,
         hosts: list[str] | Omit = OMIT,
+        models: list[str] | Omit = OMIT,
     ) -> t.Profile:
         """Create a provider profile.
 
@@ -4051,6 +4054,7 @@ class AsyncClient(AsyncBase):
                 "key_env": key_env,
                 "upstream": upstream,
                 "hosts": hosts,
+                "models": models,
             },
         )
 

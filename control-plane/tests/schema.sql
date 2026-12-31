@@ -69,6 +69,8 @@ CREATE TABLE provider_profiles (
     upstream        text NOT NULL DEFAULT '' CHECK (upstream ~ '^[A-Za-z0-9_-]{0,64}$'),
     -- Its sandbox hosts after service_url, the first (RFC 0062).
     more_hosts      text[] NOT NULL DEFAULT '{}',
+    -- The models to offer an agent, the first one for a new agent.
+    models          text[] NOT NULL DEFAULT '{}',
     created_at      timestamptz NOT NULL DEFAULT now(),
     created_by_kind text NOT NULL,
     created_by_id   text NOT NULL

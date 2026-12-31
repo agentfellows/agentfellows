@@ -2,6 +2,23 @@
 
 Every change worth knowing about to the server, its API, `fella` and the SDK, newest first. The format follows [Keep a Changelog](https://keepachangelog.com), and versions will follow [Semantic Versioning](https://semver.org): before 1.0, a minor version may change the API. [agent-shift](shift/CHANGELOG.md) keeps its own.
 
+## Unreleased
+
+### Added
+
+- **`fella init` lists model providers and their models,** to choose with the arrow keys or by typing part of a name: Anthropic, DeepSeek, Moonshot AI, MiniMax and OpenRouter, each shown with its address, or another provider at an address you give. Models are shown with their prices, and budgets count what they cost.
+- **The console's Overview shows a new project its first steps:** make an agent, give it a task, see what it did and set a spending limit.
+- **A provider profile has `models`,** the ones to offer an agent. `fella-server init` fills them from `FELLA_MODELS`, and names the profile from `FELLA_PROVIDER`.
+
+### Changed
+
+- **A new agent in the console starts with the provider and model you chose at setup,** and you can change them in its settings. It starts on `talk`, which needs no sandbox, so a first agent works without Docker.
+- **A new system's provider profile is named after your provider,** no longer `Local`. The examples use the project's first profile.
+
+### Fixed
+
+- **The agent's settings page says what is missing** when no provider or model is chosen, and a new agent's daily budget starts at $1. It started at $0, which was refused.
+
 ## 0.6.3
 
 One command now takes a new person from the install to an open console, and your API key is never kept in a file.

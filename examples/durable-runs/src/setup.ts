@@ -31,7 +31,7 @@ export async function setUp(af: Client, s: Settings): Promise<string> {
 
   const profiles = await orThrow(af.GET("/v1/profiles"));
   const profile =
-    profiles.profiles.find((p) => p.name === "Local") ??
+    profiles.profiles[0] ??
     (await orThrow(
       af.POST("/v1/profiles", {
         body: { name: "Local", kind: "compatible", service_url: s.awUrl, key_env: s.awKeyEnv },
