@@ -39,8 +39,15 @@ url="https://github.com/$repo/releases/download/$version/$name.tar.gz"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-echo "Downloading $name"
-curl -fsSL -o "$work/$name.tar.gz" "$url" || fail "could not download $url"
+# The size, when the server says it: the last answer is the file's own, after
+# GitHub's redirect.
+size=$(curl -fsSLI "$url" 2>/dev/null | tr -d '\r' |
+	awk 'tolower($1) == "content-length:" { n = $2 } END { if (n) printf ", %d MB", n / 1000000 + 0.5 }') || size=
+echo "Downloading fella $version for $(uname -sm)$size"
+# A bar for a person watching, nothing for a log; both say what went wrong.
+if [ -t 2 ]; then progress=--progress-bar; else progress=-sS; fi
+curl -fL "$progress" --connect-timeout 20 --retry 3 -o "$work/$name.tar.gz" "$url" ||
+	fail "could not download $url"
 curl -fsSL -o "$work/$name.tar.gz.sha256" "$url.sha256" || fail "could not download $url.sha256"
 
 # shasum on macOS, sha256sum on Linux.
@@ -74,7 +81,7 @@ esac
 
 echo
 echo "Next:"
-echo "  fella init my-desk    # makes the folder my-desk here"
+echo "  fella init            # asks for a folder and your API key"
 echo "  cd my-desk"
 if [ "$(uname -s)" = Darwin ]; then
 	echo "  fella up"
