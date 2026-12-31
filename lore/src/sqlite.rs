@@ -228,6 +228,11 @@ impl Store for SqliteStore {
         self.run(move |conn| forget(conn, &scope, id, by)).await
     }
 
+    async fn forget_all(&self, scope: &Scope, by: Option<String>) -> Result<u64, Error> {
+        let scope = scope.clone();
+        self.run(move |conn| forget_all(conn, &scope, by)).await
+    }
+
     async fn versions(&self, scope: &Scope, id: i64) -> Result<Vec<Version>, Error> {
         let scope = scope.clone();
         self.run(move |conn| versions(conn, &scope, id)).await
@@ -504,6 +509,24 @@ fn forget(conn: &mut Connection, scope: &Scope, id: i64, by: Option<String>) -> 
     )?;
     tx.commit()?;
     Ok(())
+}
+
+fn forget_all(conn: &mut Connection, scope: &Scope, by: Option<String>) -> Result<u64, Error> {
+    let tx = conn.transaction()?;
+    let now = millis(SystemTime::now());
+    let gone = tx.execute(
+        "UPDATE records
+         SET text = NULL, norm = NULL, thread = NULL, status = 'forgotten',
+             forgotten_at = ?1, forgotten_by = ?2, updated_at = ?1
+         WHERE scope = ?3 AND status <> 'forgotten'",
+        params![now, by, scope.as_str()],
+    )?;
+    tx.execute(
+        "UPDATE versions SET text = NULL WHERE scope = ?1 AND text IS NOT NULL",
+        params![scope.as_str()],
+    )?;
+    tx.commit()?;
+    Ok(gone as u64)
 }
 
 fn versions(conn: &mut Connection, scope: &Scope, id: i64) -> Result<Vec<Version>, Error> {

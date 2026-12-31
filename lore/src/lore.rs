@@ -206,6 +206,18 @@ impl<S: Store> Lore<S> {
         self.store.forget(scope, id, by.map(str::to_string)).await
     }
 
+    /// Forgets everything `scope` holds, as [`Lore::forget`] does with one
+    /// record, records replaced by newer ones included, and the names of the
+    /// threads they were from: for when whoever the scope belongs to is gone.
+    /// What was shared from it into another scope stays there. Returns how
+    /// many records were forgotten; doing it again forgets none.
+    pub async fn forget_all(&self, scope: &Scope, by: Option<&str>) -> Result<u64, Error> {
+        if let Some(by) = by {
+            check_name("who forgot it", by)?;
+        }
+        self.store.forget_all(scope, by.map(str::to_string)).await
+    }
+
     /// A record's versions, oldest first.
     pub async fn versions(&self, scope: &Scope, id: i64) -> Result<Vec<Version>, Error> {
         self.store.versions(scope, id).await

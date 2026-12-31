@@ -74,6 +74,14 @@ pub trait Store {
         by: Option<String>,
     ) -> impl Future<Output = Result<(), Error>> + Send;
 
+    /// Removes the text of everything a scope holds, replaced records and
+    /// every version included, and answers how many records that was.
+    fn forget_all(
+        &self,
+        scope: &Scope,
+        by: Option<String>,
+    ) -> impl Future<Output = Result<u64, Error>> + Send;
+
     /// A record's versions, oldest first.
     fn versions(
         &self,

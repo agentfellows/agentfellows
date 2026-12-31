@@ -51,6 +51,11 @@ async fn revisions_keep_versions() {
 }
 
 #[tokio::test]
+async fn forgetting_a_scope_leaves_no_text_in_it() {
+    behaviour::forgetting_a_scope_leaves_no_text_in_it(&lore()).await;
+}
+
+#[tokio::test]
 async fn forgetting_removes_text() {
     behaviour::forgetting_removes_text(&lore()).await;
 }
