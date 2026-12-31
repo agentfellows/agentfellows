@@ -27,9 +27,9 @@ use deadpool_postgres::Pool;
 use runtime::audit::{self, Actor, Entry};
 use runtime::broker::{
     ChangesSince, Checked, FILE_BYTES, FileAdd, FileGet, Key, KnowledgeMove, KnowledgePlace,
-    KnowledgeRead, KnowledgeText, KnowledgeVersions, KnowledgeWrite, KnownFile, Make, McpServer,
-    McpSignInStart, Perform, SignInApp, SignInFinish, SignInStart, SignInStarted, SignedIn,
-    StoreStatus,
+    KnowledgeRead, KnowledgeRemove, KnowledgeText, KnowledgeVersions, KnowledgeWrite, KnownFile,
+    Make, McpServer, McpSignInStart, Perform, SignInApp, SignInFinish, SignInStart, SignInStarted,
+    SignedIn, StoreStatus,
 };
 use runtime::secrets::SecretStore;
 use runtime::{bluesky, connectors, github, web};
@@ -2056,7 +2056,7 @@ impl Broker {
 
     /// Moves a file of a knowledge folder to a path not taken, its folders
     /// made, and its earlier copies with it, so a moved note keeps its
-    /// history. Nothing is ever removed.
+    /// history.
     pub async fn knowledge_move(&self, k: &KnowledgeMove) -> Result<KnownFile, String> {
         use agent_fs::{Backend, Error, Rel};
         for p in [&k.from, &k.to] {
@@ -2110,6 +2110,28 @@ impl Broker {
             size: e.size.unwrap_or(0),
             modified: e.modified.unwrap_or(0),
         })
+    }
+
+    /// Removes an agent's own folder, `Agents/<its name>`, with everything
+    /// in it, and the earlier copies of its files, for an agent a person
+    /// deleted for good (RFC 0076). The only removal the broker makes: any
+    /// other path is refused, whoever asks.
+    pub async fn knowledge_remove(&self, k: &KnowledgeRemove) -> Result<(), String> {
+        use agent_fs::{Backend, Error, Rel};
+        let own = Rel::parse(&k.folder)?;
+        match own.parts() {
+            [agents, name] if agents == runtime::files::AGENTS && !name.starts_with('.') => {}
+            _ => return Err(format!("{own} is not an agent's own folder")),
+        }
+        let place = self.knowledge_place(&k.project_id, &k.place).await?;
+        let versions = Rel::parse(&format!(".versions/{own}"))?;
+        for folder in [&own, &versions] {
+            match place.remove(folder).await {
+                Ok(()) | Err(Error::NotFound(_)) => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok(())
     }
 
     /// Adds a file of any kind to a knowledge folder, its folders made,
@@ -2566,6 +2588,7 @@ impl Broker {
             .route("/v1/knowledge/write", post(knowledge_write))
             .route("/v1/knowledge/versions", post(knowledge_versions))
             .route("/v1/knowledge/move", post(knowledge_move))
+            .route("/v1/knowledge/remove", post(knowledge_remove))
             .route(
                 "/v1/files/add",
                 post(file_add).layer(DefaultBodyLimit::max(FILE_BYTES + 1)),
@@ -2732,6 +2755,13 @@ async fn knowledge_move(
     Json(k): Json<KnowledgeMove>,
 ) -> Json<Result<KnownFile, String>> {
     Json(b.knowledge_move(&k).await)
+}
+
+async fn knowledge_remove(
+    State(b): Shared,
+    Json(k): Json<KnowledgeRemove>,
+) -> Json<Result<(), String>> {
+    Json(b.knowledge_remove(&k).await)
 }
 
 /// The earlier copies of the Markdown file `path` in `place`, newest

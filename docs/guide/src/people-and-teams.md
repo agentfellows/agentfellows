@@ -110,6 +110,31 @@ fella.set_member_status(member["id"], status="paused", reason="Reviewing its wor
 
 Each change is recorded in the [audit trail](audit-log.md) with its reason.
 
+In the console, an agent's page has **Pause** and **Retire**. A retired agent moves to the **Retired** list on the Agents page, and its own page offers **Bring back**.
+
+## Delete an agent for good
+
+Retiring is usually what you want: nothing is lost, and the agent can come back. When you want it gone, an admin can delete a retired agent. **This can't be undone.**
+
+1. Retire the agent, and let its last run finish ending. This takes about a minute.
+2. Open it from the **Retired** list on the Agents page.
+3. Under **Delete forever**, type its name and press the button. You may be asked for your passkey again.
+
+An application can call `DELETE /v1/members/{id}?name=...` with an admin's session. An API key can't delete an agent.
+
+| Erased | Kept |
+|---|---|
+| Its settings and every earlier revision | The audit log's entries about it. They can't be changed, and they include each version of its settings with its instructions, and names such as those of uploaded files |
+| Its memory, core notes and conversation summaries | What its runs cost, when they ran and how they ended. This still counts in budgets and insights |
+| Its own folder of files, with earlier copies and uploads | What it wrote in shared files, and memory it shared with its group or the project |
+| What its runs were asked and answered, their tool calls' contents and their canvases | Its messages in rooms and its part in briefs. It is no longer a member of any room |
+| Its approvals, escalations, schedules, timers and access to files | Notifications already sent, and tasks it gave to other agents |
+| Its own spending limit | Backups you made, until you delete them |
+
+Connections and their keys belong to the project, so they stay for your other agents. If you moved the project's files to another place at some time, the agent's folder in the old place stays there too.
+
+Because its approvals are erased, they no longer count in the insights' totals of decisions. Its name is free for a new agent, which starts with nothing of the old one.
+
 ## Next steps
 
 - Set each agent's spending with [spending limits](budgets.md).

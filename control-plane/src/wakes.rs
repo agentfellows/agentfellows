@@ -365,7 +365,8 @@ pub async fn queue(
 /// The project an agent belongs to.
 pub(crate) async fn project_of<C: GenericClient>(c: &C, agent_id: &str) -> Result<String, Error> {
     c.query_opt(
-        "SELECT project_id::text FROM agent_runtime.members WHERE id::text = $1 AND kind = 'agent'",
+        "SELECT project_id::text FROM agent_runtime.members WHERE id::text = $1 AND kind = 'agent'
+           AND deleted_at IS NULL",
         &[&agent_id],
     )
     .await?
@@ -983,7 +984,7 @@ async fn agent_ids<C: GenericClient>(
     }
     Ok(c.query(
         "SELECT id::text FROM agent_runtime.members
-         WHERE project_id::text = $1 AND kind = 'agent' ORDER BY id",
+         WHERE project_id::text = $1 AND kind = 'agent' AND deleted_at IS NULL ORDER BY id",
         &[&project_id],
     )
     .await?

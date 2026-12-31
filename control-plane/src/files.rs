@@ -235,7 +235,8 @@ pub async fn own_folder<C: GenericClient>(
     let name: String = c
         .query_opt(
             "SELECT name FROM agent_runtime.members
-             WHERE project_id::text = $1 AND id::text = $2 AND kind = 'agent'",
+             WHERE project_id::text = $1 AND id::text = $2 AND kind = 'agent'
+               AND deleted_at IS NULL",
             &[&project_id, &agent_id],
         )
         .await?

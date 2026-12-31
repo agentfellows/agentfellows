@@ -549,6 +549,15 @@ class Client(SyncBase):
             },
         )
 
+    def delete_member(self, id: str, *, name: str) -> None:
+        """Delete a retired agent and its history for good.
+
+        `DELETE /v1/members/{id}`
+
+        Nothing brings it back. Needs a signed-in admin with a passkey session signed in within the last ten minutes; an API key is refused. Only an agent, only once it is retired and nothing of it is still going, and only with its name given again as `name`. Its settings and their revisions, memory, notes, own files, conversations, canvases, approvals, schedules and timers go, and so does what its runs were asked and answered. Kept: the audit log's entries, what its runs cost, when they ran and how they ended, which still count in budgets and insights, and what it wrote in shared files, shared memory, rooms and briefs. Its name is free for another agent. Recorded as `member.deleted`.
+        """
+        return self._request("DELETE", f"/v1/members/{segment(id)}", query={"name": name})
+
     def list_tools(self) -> t.ListToolsAnswer:
         """List the tool catalog.
 
@@ -3969,6 +3978,15 @@ class AsyncClient(AsyncBase):
                 "manager_id": manager_id,
             },
         )
+
+    async def delete_member(self, id: str, *, name: str) -> None:
+        """Delete a retired agent and its history for good.
+
+        `DELETE /v1/members/{id}`
+
+        Nothing brings it back. Needs a signed-in admin with a passkey session signed in within the last ten minutes; an API key is refused. Only an agent, only once it is retired and nothing of it is still going, and only with its name given again as `name`. Its settings and their revisions, memory, notes, own files, conversations, canvases, approvals, schedules and timers go, and so does what its runs were asked and answered. Kept: the audit log's entries, what its runs cost, when they ran and how they ended, which still count in budgets and insights, and what it wrote in shared files, shared memory, rooms and briefs. Its name is free for another agent. Recorded as `member.deleted`.
+        """
+        return await self._request("DELETE", f"/v1/members/{segment(id)}", query={"name": name})
 
     async def list_tools(self) -> t.ListToolsAnswer:
         """List the tool catalog.

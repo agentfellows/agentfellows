@@ -56,4 +56,11 @@ impl Backend for Place {
             Place::Bucket(b) => b.rename(from, to).await,
         }
     }
+
+    async fn remove(&self, path: &Rel) -> Result<(), Error> {
+        match self {
+            Place::Folder(f) => f.remove(path).await,
+            Place::Bucket(b) => b.remove(path).await,
+        }
+    }
 }

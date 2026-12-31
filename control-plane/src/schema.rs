@@ -17,7 +17,7 @@ use tokio_postgres::{Client, GenericClient, Transaction};
 use crate::Error;
 
 /// The schema version this release expects.
-pub const SCHEMA_VERSION: i32 = 73;
+pub const SCHEMA_VERSION: i32 = 74;
 
 /// The schema version a release must know to use a database this release
 /// has migrated. Raised only by a migration that takes away something an
@@ -33,7 +33,7 @@ pub const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
     V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40,
     V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54, V55, V56, V57, V58, V59,
-    V60, V61, V62, V63, V64, V65, V66, V67, V68, V69, V70, V71, V72, V73,
+    V60, V61, V62, V63, V64, V65, V66, V67, V68, V69, V70, V71, V72, V73, V74,
 ];
 
 /// Version 73: the models a profile offers an agent's settings, the first
@@ -948,6 +948,14 @@ CREATE INDEX IF NOT EXISTS canvas_questions_by_project
     ON agent_runtime.canvas_questions (project_id, created_at DESC);
 "#;
 
+/// Version 74: agents deleted for good (RFC 0076). The member's row stays,
+/// with no name of its own, so the money its runs spent still counts; a
+/// deleted member also stays `retired`, so a release before this one
+/// starts nothing for it. It only adds.
+const V74: &str = r#"
+ALTER TABLE agent_runtime.members ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+"#;
+
 /// Version 72: how long canvases are kept (RFC 0074 section 16). A project
 /// may set `canvas_days`; a canvas older than that is deleted with its
 /// questions and answers. `canvases_pruned` is the highest canvas number of
@@ -1752,7 +1760,8 @@ pub fn migration_sql() -> String {
 /// change the organisation's records and a member's status, set and
 /// remove compute tiers and budgets, and only add to the audit chain. It
 /// deletes nothing else but a removed connection's or MCP server's rows
-/// and tools, and the canvases a project's `canvas_days` has outlived, and
+/// and tools, the canvases a project's `canvas_days` has outlived, and what
+/// is kept of an agent a person deletes for good (RFC 0076), and
 /// never changes the schema's records. Run it
 /// as the owning role, after [`migrate`].
 pub fn grant_sql(role: &str) -> String {
@@ -1855,6 +1864,13 @@ pub fn grant_sql(role: &str) -> String {
          GRANT INSERT, UPDATE ON agent_runtime.memory_passes TO {role};
          GRANT INSERT, UPDATE ON agent_runtime.room_summaries TO {role};
          GRANT INSERT, DELETE ON agent_runtime.project_connectors TO {role};
-         GRANT UPDATE (approved_by, approved_at) ON agent_runtime.project_connectors TO {role};"
+         GRANT UPDATE (approved_by, approved_at) ON agent_runtime.project_connectors TO {role};
+         GRANT UPDATE (task, labels, own_tools, own_skills) ON agent_runtime.runs TO {role};
+         GRANT UPDATE (arguments) ON agent_runtime.tool_calls TO {role};
+         GRANT DELETE ON agent_runtime.agent_revisions, agent_runtime.proposals,
+             agent_runtime.escalations, agent_runtime.escalation_steps, agent_runtime.uploads,
+             agent_runtime.conversation_summaries, agent_runtime.core_notes,
+             agent_runtime.memory_passes, agent_runtime.notes_moved, agent_runtime.file_owners,
+             agent_runtime.idempotency_keys TO {role};"
     )
 }

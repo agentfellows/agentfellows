@@ -1246,7 +1246,7 @@ pub async fn tidy_all(pool: &Pool) -> Result<usize, Error> {
 }
 
 /// Who did a change, as agent-lore's versions name them.
-fn actor_name(actor: &Actor) -> String {
+pub(crate) fn actor_name(actor: &Actor) -> String {
     format!("{}:{}", actor.kind, actor.id)
 }
 

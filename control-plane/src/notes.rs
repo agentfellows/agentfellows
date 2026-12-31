@@ -616,7 +616,7 @@ pub async fn move_all(pool: &Pool, broker: &broker::Client) -> Result<(usize, Ve
         conn.query(
             "SELECT m.project_id::text, m.id::text FROM agent_runtime.members m
              JOIN agent_runtime.knowledge k ON k.project_id = m.project_id
-             WHERE m.kind = 'agent'
+             WHERE m.kind = 'agent' AND m.deleted_at IS NULL
                AND NOT EXISTS (SELECT 1 FROM agent_runtime.notes_moved n
                                WHERE n.project_id = m.project_id AND n.member_id = m.id)",
             &[],

@@ -668,6 +668,35 @@ pub async fn remove_agent(
     get(store, pool, project_id, person_id, id).await
 }
 
+/// Takes an agent deleted for good out of every room it is in, the last
+/// agent of a room too (RFC 0076). What it said there stays, as said by a
+/// former agent.
+pub(crate) async fn leave_all(
+    store: &Store,
+    project_id: &str,
+    agent_id: &str,
+) -> Result<(), Error> {
+    if !store
+        .namespace_exists(project_id)
+        .await
+        .map_err(post_error)?
+    {
+        return Ok(());
+    }
+    let me = agent_address(agent_id);
+    let rooms = store
+        .rooms(project_id, Some(&me), None)
+        .await
+        .map_err(post_error)?;
+    for room in rooms {
+        store
+            .remove_room_member(project_id, &room.name, &me)
+            .await
+            .map_err(post_error)?;
+    }
+    Ok(())
+}
+
 /// The room a run answers in, from its labels.
 pub fn room_of(run: &Run) -> Option<&str> {
     run.labels.iter().find_map(|l| l.strip_prefix(LABEL))

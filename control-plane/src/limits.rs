@@ -63,7 +63,8 @@ async fn owned<C: GenericClient>(c: &C, project_id: &str, key: &str) -> Result<b
         "agent" => {
             c.query_opt(
                 "SELECT 1 FROM agent_runtime.members
-                 WHERE id::text = $1 AND project_id::text = $2 AND kind = 'agent'",
+                 WHERE id::text = $1 AND project_id::text = $2 AND kind = 'agent'
+                   AND deleted_at IS NULL",
                 &[&id, &project_id],
             )
             .await?

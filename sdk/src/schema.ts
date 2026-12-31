@@ -604,7 +604,11 @@ export interface paths {
      */
     put: operations["moveMember"];
     post?: never;
-    delete?: never;
+    /**
+     * Delete a retired agent and its history for good
+     * @description Nothing brings it back. Needs a signed-in admin with a passkey session signed in within the last ten minutes; an API key is refused. Only an agent, only once it is retired and nothing of it is still going, and only with its name given again as `name`. Its settings and their revisions, memory, notes, own files, conversations, canvases, approvals, schedules and timers go, and so does what its runs were asked and answered. Kept: the audit log's entries, what its runs cost, when they ran and how they ended, which still count in budgets and insights, and what it wrote in shared files, shared memory, rooms and briefs. Its name is free for another agent. Recorded as `member.deleted`.
+     */
+    delete: operations["deleteMember"];
     options?: never;
     head?: never;
     patch?: never;
@@ -7551,6 +7555,42 @@ export interface operations {
       403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
+    };
+  };
+  deleteMember: {
+    parameters: {
+      query: {
+        /** @description The agent's name, exactly, so nobody deletes the wrong one. */
+        name: string;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["Invalid"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      /** @description It is not retired, something of it is still going, or its files could not be removed: the message says which. The agent is still there. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
     };
   };
   listTools: {

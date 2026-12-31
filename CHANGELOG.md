@@ -9,6 +9,7 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 - **`fella init` lists model providers and their models,** to choose with the arrow keys or by typing part of a name: Anthropic, DeepSeek, Moonshot AI, MiniMax and OpenRouter, each shown with its address, or another provider at an address you give. Models are shown with their prices, and budgets count what they cost.
 - **The console's Overview shows a new project its first steps:** make an agent, give it a task, see what it did and set a spending limit.
 - **A provider profile has `models`,** the ones to offer an agent. `fella-server init` fills them from `FELLA_MODELS`, and names the profile from `FELLA_PROVIDER`.
+- **Retire an agent, or delete it for good, from the console.** An agent's page has **Retire** next to **Pause**: its work stops and its history stays. Retired agents leave the main list for a **Retired** one, and each can be brought back or, by an admin who types its name, deleted forever. Deleting erases its settings, memory, own files and conversations; what it spent still counts, and the audit log keeps its entries. In the API it is `DELETE /v1/members/{id}`, for an admin's session only (RFC 0076). The database gains schema version 74.
 
 ### Changed
 

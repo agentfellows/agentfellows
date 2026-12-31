@@ -23,6 +23,7 @@ pub mod connectors;
 pub mod conversation;
 pub mod core_notes;
 pub mod download;
+pub mod erase;
 mod error;
 pub mod escalations;
 pub mod events;
