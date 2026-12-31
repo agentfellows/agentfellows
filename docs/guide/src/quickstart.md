@@ -15,33 +15,39 @@ In this quickstart you run an agent on your own machine and ask it a question. Y
 curl -fsSL https://raw.githubusercontent.com/agentfellows/agentfellows/main/install.sh | sh
 ```
 
-The script installs `fella` and the programs it runs into `~/.local/bin`, after checking the package's checksum. If the folder isn't on your `PATH`, it tells you how to add it. If you prefer Homebrew:
+The script shows the download, checks it, and puts `fella` and the programs it runs in `~/.local/bin`. It offers to add that folder to your `PATH`, then goes straight on to step 2.
+
+If you prefer Homebrew, install it and start step 2 yourself:
 
 ```sh
 brew install agentfellows/tap/fella
+fella init
 ```
 
 If you would rather build it yourself, see [Build from source](#build-from-source).
 
 ## 2. Make a system
 
-In the folder where you want your system, run:
+`fella init` takes you through four steps, and ends with the console open in your browser:
 
-```sh
-fella init
-```
+1. **Folder.** Everything the system keeps goes in one folder. Press Enter for `my-desk`, in the folder you are in, or type another.
+2. **Model.** Paste your provider's API key. It is tried with the provider right away, so you know that it works. With an Anthropic key, agents use `claude-sonnet-5-5`; for any other provider, it also asks for the provider's address and the model's name.
+3. **Start.** Each part of the system shows a ✓ as it comes up. The first time, this downloads Postgres, so give it a minute.
+4. **Console.** You are invited as an admin, and the console opens. Choose how you sign in, such as your fingerprint, and make your first agent under **Agents**, **New agent**.
 
-It asks two things: which folder the system goes in, and your API key. Press Enter to take the folder it offers, `my-desk`, then paste the key. With an Anthropic key, agents use `claude-sonnet-5-5`. For any other provider, it also asks for the provider's address and the model's name.
+On a Mac, the system runs in the background from then on, and starts again each time you log in. On Linux it runs in that terminal until Ctrl-C stops it, so use a second terminal for the steps below.
 
-No agent sees the key. Where it is kept depends on your computer:
+### Your API key
+
+`fella` never writes your provider's key to a file, and no agent sees it.
 
 | Computer | The key is in |
 |---|---|
 | Mac | The Keychain |
 | Linux with a desktop | The desktop's keyring, when `secret-tool` is installed (`libsecret-tools` on Debian and Ubuntu) |
-| Linux server | A file only you can read, `my-desk/env/agent-workspace` |
+| Linux server | Nowhere: set `AW_UPSTREAM_API_KEY` in the environment where you start `fella` |
 
-If you have no key yet, press Enter. To add it later, or to change it, run these in `my-desk`:
+The variable is used first wherever it is set. If you had no key yet, or want to change it, run these in `my-desk`:
 
 ```sh
 fella key
@@ -60,22 +66,18 @@ The database then runs on your computer as an ordinary program, with its data in
 
 Agents on the `talk` harness work fully: they hold conversations, call your tools and ask for approval. Coding agents need Docker, because each works in a sandbox kept apart from your files. If you install Docker later, run `fella restart` and they work in the same system.
 
-## 3. Start it
+## 3. Stop and start it
 
-Go to the new folder. `fella` commands work on the system in the folder you are in.
+Go to the system's folder. `fella` commands work on the system in the folder you are in.
 
 ```sh
 cd my-desk
-fella up
+fella status    # how each process is
+fella down      # stop it
+fella up        # start it again
 ```
 
-On a Mac, this starts the system in the background, and again each time you log in. The first start downloads Postgres, so give it a minute. To check that every process is up:
-
-```sh
-fella status
-```
-
-`fella down` stops it. On Linux, run `fella up --foreground` instead: the system runs in that terminal until Ctrl-C stops it, so use a second terminal for the next step.
+On Linux, Ctrl-C stops the system and `fella up --foreground` starts it.
 
 ## 4. Ask an agent
 
@@ -99,15 +101,15 @@ uv run --env-file "../my-desk/app.env" --with agentfellows hello.py "What is a m
 
 The agent answers in a few sentences. [`hello.ts`](https://github.com/agentfellows/agentfellows/blob/main/examples/hello/hello.ts) or [`hello.py`](https://github.com/agentfellows/agentfellows/blob/main/examples/hello/hello.py) is the whole application: it creates the agent the first time, asks for a run and waits for it to end.
 
-## 5. Open the console
+## 5. Invite people
 
-The console shows every run, what it cost and what it did. In `my-desk`, invite yourself, then open the link it prints:
+The console shows every run, what it cost and what it did. To add a person, or to join on another device, run this in `my-desk` and give them the link it prints:
 
 ```sh
-fella invite "Your name"
+fella invite "Their name"
 ```
 
-The page makes a passkey for you, which can be your device's screen lock or a security key, and you join as an admin. [Give people access](console-access.md) shows how to invite others.
+The link works once, within 24 hours. The page makes a passkey for them, which can be their device's screen lock or a security key. [Give people access](console-access.md) shows more.
 
 ## If something goes wrong
 

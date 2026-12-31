@@ -58,7 +58,7 @@ You can also find packages for each platform on the [releases page](https://gith
 
 You'll need an API key from a model provider, such as Anthropic, and Docker running if you want coding agents. If you have no Docker, `fella init` offers to run without it. To use a model on your own computer instead, see [Another model](https://agentfellows.dev/docs/quickstart#another-model).
 
-**1. Make a system.** `fella init` asks for a folder and your API key, and writes the system's settings and keys there:
+**1. Make a system.** `fella init` takes you through it: a folder, your API key, which it tries with your provider, and then it starts the system and opens the console in your browser. The installer above starts it for you the first time.
 
 ```sh
 fella init
@@ -108,7 +108,7 @@ after = ["project", "broker", "agent-workspace"]
 ready = "http://127.0.0.1:7081/v1/health"
 ```
 
-**2. Start it.** Every process starts in order, and Ctrl-C stops them all. Once it's up, the console is at http://127.0.0.1:7081.
+**2. Start and stop it.** On a Mac, the system runs in the background, and `fella down` stops it. On Linux it runs in that terminal until Ctrl-C, and this starts it again:
 
 ```sh
 cd my-desk
