@@ -435,13 +435,13 @@ impl S3 {
         self.delete(from).await
     }
 
-    /// Removes `key`: only ever the old key of something moved.
+    /// Removes `key`.
     async fn delete(&self, key: &str) -> Result<(), Error> {
         let resp = self.send(Method::DELETE, key, &[], &[], Vec::new()).await?;
         if resp.status().is_success() {
             Ok(())
         } else {
-            Err(S3::refusal(resp, &format!("removing {key} after moving it")).await)
+            Err(S3::refusal(resp, &format!("removing {key}")).await)
         }
     }
 
@@ -647,5 +647,41 @@ impl Backend for S3 {
             }
         }
         Ok(())
+    }
+
+    async fn remove(&self, path: &Rel) -> Result<(), Error> {
+        if path.is_root() {
+            return Err(Error::Refused("the place itself cannot be removed".into()));
+        }
+        let key = self.key(path);
+        let mut found = self.head(&key).await?.is_some();
+        if found {
+            self.delete(&key).await?;
+        }
+        // A folder: its keys, a page at a time. Each page is asked for
+        // afresh, since the keys of the one before are gone.
+        let under = self.folder_key(path);
+        let mut last = None;
+        loop {
+            let page = self.page(&under, false, 1000, None).await?;
+            let Some((first, _, _)) = page.files.first() else {
+                break;
+            };
+            if last.as_ref() == Some(first) {
+                return Err(Error::Other(format!(
+                    "removing {path}: the bucket still lists what was removed; try again"
+                )));
+            }
+            last = Some(first.clone());
+            found = true;
+            for (key, _, _) in &page.files {
+                self.delete(key).await?;
+            }
+        }
+        if found {
+            Ok(())
+        } else {
+            Err(Error::NotFound(path.to_string()))
+        }
     }
 }

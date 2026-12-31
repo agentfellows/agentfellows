@@ -239,6 +239,25 @@ impl Backend for Local {
             .await
             .map_err(|e| from_io(e, from))
     }
+
+    async fn remove(&self, path: &Rel) -> Result<(), Error> {
+        let (Some(parent), Some(name)) = (path.parent(), path.name()) else {
+            return Err(Error::Refused("the place itself cannot be removed".into()));
+        };
+        let target = self.existing(&parent).await?.join(name);
+        // `symlink_metadata` describes a link itself. A link is removed and
+        // what it points to stays, as `remove_dir_all` does with the links
+        // it finds inside.
+        let meta = tokio::fs::symlink_metadata(&target)
+            .await
+            .map_err(|e| from_io(e, path))?;
+        let removed = if meta.is_dir() {
+            tokio::fs::remove_dir_all(&target).await
+        } else {
+            tokio::fs::remove_file(&target).await
+        };
+        removed.map_err(|e| from_io(e, path))
+    }
 }
 
 #[cfg(test)]
@@ -352,5 +371,36 @@ mod tests {
             l.rename(&rel("logo.txt"), &rel("archive")).await,
             Err(Error::Exists("archive".into()))
         );
+    }
+
+    #[tokio::test]
+    async fn a_folder_is_removed_and_what_its_links_point_to_stays() {
+        let (p, l) = place("remove");
+        l.make_folder(&rel("drafts/2026")).await.unwrap();
+        l.write(&rel("drafts/2026/post.md"), b"one", false)
+            .await
+            .unwrap();
+        std::os::unix::fs::symlink(&p, p.join("place/drafts/up")).unwrap();
+        std::os::unix::fs::symlink(p.join("place/drafts"), p.join("place/link")).unwrap();
+
+        // Through a link that leads outside, nothing is reached.
+        let e = l.remove(&rel("drafts/up/outside.txt")).await.unwrap_err();
+        assert!(matches!(e, Error::Refused(_)), "{e:?}");
+        // A link goes alone.
+        l.remove(&rel("link")).await.unwrap();
+        assert!(p.join("place/drafts/2026/post.md").is_file());
+
+        l.remove(&rel("drafts")).await.unwrap();
+        assert!(!p.join("place/drafts").exists());
+        assert!(p.join("outside.txt").is_file());
+        l.remove(&rel("logo.txt")).await.unwrap();
+        assert_eq!(
+            l.remove(&rel("logo.txt")).await,
+            Err(Error::NotFound("logo.txt".into()))
+        );
+        assert!(matches!(
+            l.remove(&Rel::root()).await,
+            Err(Error::Refused(_))
+        ));
     }
 }

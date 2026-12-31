@@ -9,7 +9,7 @@ Be the files server an agent system can give an agent without worrying where the
 - **One set of tools, many places.** A new place is a new `Backend`; the tools never change for it.
 - **Inside the place, always.** `Rel` never names anything outside; a backend refuses a path that leads outside, links included.
 - **Reading unless told.** Without `--change`, no tool that changes files is listed or done.
-- **No deleting.** No tool deletes; replacing, editing and moving say they are destructive.
+- **No deleting.** No tool deletes (`Backend::remove` is for the program that uses the library, never for a tool); replacing, editing and moving say they are destructive.
 - **Claim only what exists.** The README says what can be used today.
 
 ## Never mention other private projects

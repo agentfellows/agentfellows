@@ -361,6 +361,38 @@ async fn files_are_made_replaced_and_moved() {
 }
 
 #[tokio::test]
+async fn a_folder_of_a_bucket_is_removed_with_every_key_in_it() {
+    let (endpoint, store) = stand_in(SEEDED).await;
+    let b = bucket(&endpoint, "test-secret");
+    // More keys than one page lists, and a neighbour sharing its letters.
+    for n in 0..1100 {
+        store
+            .lock()
+            .unwrap()
+            .objects
+            .insert(format!("team/files/drafts/{n}.md"), b"x".to_vec());
+    }
+    b.make_folder(&rel("drafts-kept")).await.unwrap();
+
+    b.remove(&rel("drafts")).await.unwrap();
+    assert_eq!(
+        b.info(&rel("drafts")).await,
+        Err(Error::NotFound("drafts".into()))
+    );
+    assert!(b.info(&rel("drafts-kept")).await.is_ok());
+    b.remove(&rel("logo.txt")).await.unwrap();
+    assert_eq!(
+        b.remove(&rel("logo.txt")).await,
+        Err(Error::NotFound("logo.txt".into()))
+    );
+    assert!(matches!(
+        b.remove(&Rel::root()).await,
+        Err(Error::Refused(_))
+    ));
+    kept_inside(&store);
+}
+
+#[tokio::test]
 async fn the_tools_work_over_a_bucket() {
     let (endpoint, store) = stand_in(SEEDED).await;
     let b = bucket(&endpoint, "test-secret");
