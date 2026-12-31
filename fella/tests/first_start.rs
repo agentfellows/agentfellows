@@ -87,3 +87,122 @@ fn a_command_in_the_wrong_folder_says_where_to_go() {
     );
     assert!(ok, "{said}");
 }
+
+#[test]
+fn the_system_file_can_be_named_before_the_command() {
+    let root = Scratch::new("before");
+    fella(&root.0, &root.0, &["init"]);
+    let (ok, said) = fella(&root.0, &root.0, &["-c", "my-desk", "status"]);
+    assert!(ok, "{said}");
+    // Nothing that is not a command sends it round in circles.
+    let (ok, _) = fella(&root.0, &root.0, &["-c", "-c", "-c"]);
+    assert!(!ok);
+}
+
+/// Runs `fella init` in a terminal of its own, made by Python's `pty`, as
+/// the standard library has none, and types `answers`, each once its
+/// question's `›` shows.
+#[test]
+fn init_asks_a_person_for_a_folder_and_a_key_and_no_more() {
+    let root = Scratch::new("asks");
+    // A Docker that answers, so nothing is asked about it.
+    let docker = root.0.join("bin/docker");
+    std::fs::write(&docker, "#!/bin/sh\nexit 0\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let typist = r#"
+import os, pty, sys
+answers = sys.argv[2].split("|")
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[1], ["fella", "init"])
+said = asked = b""
+while True:
+    try:
+        new = os.read(fd, 65536)
+    except OSError:
+        break
+    if not new:
+        break
+    said += new
+    asked += new
+    if "›".encode() in asked and answers:
+        asked = b""
+        import time; time.sleep(0.5)
+        os.write(fd, answers.pop(0).encode() + b"\n")
+os.write(1, said)
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+"#;
+    let out = Command::new("python3")
+        .args([
+            "-c",
+            typist,
+            env!("CARGO_BIN_EXE_fella"),
+            "desk|sk-ant-secret1",
+        ])
+        .current_dir(&root.0)
+        .env_remove("FELLA_CONFIG")
+        .env("FELLA_HOME", root.0.join("home"))
+        .env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", root.0.join("bin").display()),
+        )
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{said}");
+    assert_eq!(said.matches('◆').count(), 2, "{said}");
+    assert!(!said.contains("sk-ant-secret1"), "the key shows: {said}");
+    let env = std::fs::read_to_string(root.0.join("desk/env/agent-workspace")).unwrap();
+    assert!(
+        env.contains("AW_UPSTREAM_API_KEY=sk-ant-secret1\n"),
+        "{env}"
+    );
+}
+
+/// On a Mac, a system in Documents whose supervisor macOS refuses. A stand-in
+/// `launchctl` writes to the log what the refused supervisor does.
+#[test]
+#[cfg(target_os = "macos")]
+fn a_folder_macos_refuses_is_said_at_once_with_the_way_out() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = Scratch::new("tcc");
+    let bin = root.0.join("bin");
+    let launchctl = r#"#!/bin/sh
+echo "$1" >>"$FELLA_HOME/launchctl"
+case $1 in
+print) exit 1 ;;
+bootstrap) echo "fella: $HOME/Documents/desk/fella.toml: Operation not permitted (os error 1)" >>"$FELLA_HOME/logs/desk/fella.log" ;;
+esac
+"#;
+    for (name, text) in [("docker", "#!/bin/sh\n"), ("launchctl", launchctl)] {
+        std::fs::write(bin.join(name), text).unwrap();
+        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::create_dir_all(root.0.join("Documents")).unwrap();
+    std::fs::create_dir_all(root.0.join("home")).unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_fella"))
+            .args(args)
+            .current_dir(root.0.join("Documents"))
+            .env_remove("FELLA_CONFIG")
+            .env("HOME", &root.0)
+            .env("FELLA_HOME", root.0.join("home"))
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .output()
+            .unwrap();
+        String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
+    };
+    run(&["init", "desk"]);
+    let began = std::time::Instant::now();
+    let said = run(&["up", "-c", "desk"]);
+    assert!(
+        said.contains("does not let fella use your Documents folder"),
+        "{said}"
+    );
+    assert!(said.contains("Files & Folders"), "{said}");
+    assert!(began.elapsed().as_secs() < 20, "it is said at once");
+    // It is not left to be started again and again.
+    let asked = std::fs::read_to_string(root.0.join("home/launchctl")).unwrap();
+    assert!(asked.trim_end().ends_with("bootout"), "{asked}");
+}

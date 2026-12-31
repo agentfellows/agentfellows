@@ -5,16 +5,15 @@
 //! made, so a second system on the machine is never touched.
 
 use std::fs::{self, OpenOptions};
-use std::io::{IsTerminal, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
+use crate::ask;
 use crate::docker::{self, Database};
-
-/// The model an application is told to use, unless another is named: a
-/// small one that answers at once, rather than thinking first.
-const MODEL: &str = "qwen2.5:7b";
+use crate::model::{self, Model};
+use crate::paint::{self, BOLD, GREY, RESET};
 
 /// The database role of the server and the broker.
 const APP_ROLE: &str = "fella_app";
@@ -48,13 +47,13 @@ struct Ports {
 /// Makes a new system in the folder the arguments name.
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut dir: Option<&str> = None;
-    let mut model = MODEL;
+    let mut named_model: Option<&str> = None;
     let mut aw: Option<&str> = None;
     let mut local = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--model" => model = it.next().ok_or("--model needs a name")?,
+            "--model" => named_model = Some(it.next().ok_or("--model needs a name")?),
             "--aw" => aw = Some(it.next().ok_or("--aw needs a path")?),
             "--local" => local = true,
             s if s.starts_with('-') || dir.is_some() => return Err(USAGE.into()),
@@ -67,8 +66,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
     };
     let dir = std::path::absolute(dir).map_err(|e| e.to_string())?;
     if dir.join("fella.toml").exists() {
-        return Err(format!("{} already has a system", dir.display()));
+        return Err(format!(
+            "{} already has a system. Start it with  fella up -c {}  or name another folder",
+            dir.display(),
+            crate::begin::typed(&dir)
+        ));
     }
+    // Checked before the other questions, so nobody answers them in vain.
+    system_name(&dir)?;
+    let model = model::choose(named_model)?;
     let programs = Programs {
         database: if local {
             docker::local()?
@@ -87,7 +93,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         postgres: free_port(5439)?,
         aw: free_port(7181)?,
     };
-    write(&dir, model, &programs, &ports)?;
+    write(&dir, &model, &programs, &ports)?;
     // As it was typed, so the lines can be copied when fella is not on
     // PATH; a path to it is made whole, as the first line changes folder.
     let mut fella = std::env::args().next().unwrap_or("fella".into());
@@ -101,20 +107,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
         Ok(inside) => crate::begin::typed(inside),
         Err(_) => crate::begin::typed(&dir),
     };
-    // `IsTerminal` says whether stdout is a terminal or a pipe or file;
-    // colour is only for a person reading a terminal, and NO_COLOR
-    // (no-color.org) turns it off.
-    let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
     let welcome = Welcome {
         dir: &crate::begin::typed(&dir),
         folder: &folder,
         fella: &fella,
-        model,
+        model: &model,
         local: matches!(programs.database, Database::Local(_)),
         port: ports.server,
         foreground: !cfg!(target_os = "macos"),
     };
-    print!("{}", welcome.text(color));
+    print!("{}", welcome.text(paint::on()));
     Ok(())
 }
 
@@ -123,20 +125,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
 fn ask_folder() -> Result<PathBuf, String> {
     let here = std::env::current_dir().map_err(|e| e.to_string())?;
     let offered = here.join(FOLDER);
-    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+    if !ask::in_terminal() {
         return Ok(offered);
     }
-    println!("Where should your new system go? Everything it keeps stays in this folder.");
-    print!(
-        "Press Enter for {}, or type another folder: ",
+    let enter = format!(
+        "Press Enter for {}, or type another.",
         crate::begin::typed(&offered)
     );
-    let _ = std::io::stdout().flush();
-    let mut typed = String::new();
-    std::io::stdin()
-        .read_line(&mut typed)
-        .map_err(|e| e.to_string())?;
-    Ok(chosen(typed.trim(), &here, &crate::places::home()))
+    ask::heading("Where should your new system go?", &[&enter]);
+    let typed = ask::line("  ")?;
+    Ok(chosen(&typed, &here, &crate::places::home()))
 }
 
 /// The folder a person typed: none is the one offered, and `~`, which no
@@ -159,20 +157,17 @@ struct Welcome<'a> {
     /// It runs without Docker.
     local: bool,
     fella: &'a str,
-    model: &'a str,
+    model: &'a Model,
     port: u16,
     /// Start in the foreground: starting at login needs launchd, macOS's.
     foreground: bool,
 }
 
-// ANSI escape codes: the terminal's own two colours swapped, grey for the
-// lesser text, bold, and a reset. The mark's shadow is the same grey, as
-// its background: `48` sets the background where `38` sets the text.
+// ANSI escape codes: the terminal's own two colours swapped, and the mark's
+// shadow, the same grey as the lesser text's, as a background: `48` sets the
+// background where `38` sets the text.
 const SWAPPED: &str = "\x1b[7m";
-const GREY: &str = "\x1b[38;2;128;128;128m";
 const ON_GREY: &str = "\x1b[48;2;128;128;128m";
-const BOLD: &str = "\x1b[1m";
-const RESET: &str = "\x1b[0m";
 
 /// The AgentFellows mark, one character a pixel: `#` its ink, `s` its
 /// shadow, `.` nothing, as the eyes are. Two rows make one line of text.
@@ -268,26 +263,25 @@ impl Welcome<'_> {
         }
         // The console at `localhost`, the address its passkeys belong to:
         // a passkey made there does not work at 127.0.0.1.
-        let model = if hosted(self.model) {
-            format!(
-                "{} is a provider's model: set the provider's address and key as\n  https://agentfellows.dev/docs/quickstart.html#api-provider shows.",
-                self.model
-            )
-        } else {
-            format!(
-                "Ollama running, with the model: ollama pull {}.",
-                self.model
-            )
-        };
+        let model = &self.model.name;
         let needs = if self.local {
-            "Runs without Docker. Coding agents need Docker; the others work.\n  Needs"
+            "Runs without Docker. Coding agents need Docker; the others work."
         } else {
             "Needs Docker running."
+        };
+        let model = if self.model.is_local() {
+            format!("Needs Ollama running, with the model: ollama pull {model}.")
+        } else if self.model.key == model::NO_KEY {
+            format!(
+                "Your API key for {model} is still missing: put it in the file\n  env/agent-workspace in that folder, as AW_UPSTREAM_API_KEY."
+            )
+        } else {
+            format!("Agents use {model}, with your API key.")
         };
         out += &paint(
             GREY,
             &format!(
-                "\n  The console: http://localhost:{} once you have joined.\n  Your app: app.env in that folder has the address and key.\n  {needs} {model}\n  Docs: https://agentfellows.dev/docs, and to build with a coding agent,\n  https://agentfellows.dev/docs/coding-agents.html",
+                "\n  The console: http://localhost:{} once you have joined.\n  Your app: app.env in that folder has the address and key.\n  {needs}\n  {model}\n  Docs: https://agentfellows.dev/docs, and to build with a coding agent,\n  https://agentfellows.dev/docs/coding-agents.html",
                 self.port
             ),
         );
@@ -296,29 +290,23 @@ impl Welcome<'_> {
     }
 }
 
-/// Whether `model` is reached through a provider's API rather than Ollama,
-/// which `fella init` points the system at. Told apart by the names of the
-/// providers the quickstart lists; an Ollama model is named as Ollama names
-/// it, such as `qwen2.5:7b`.
-fn hosted(model: &str) -> bool {
-    model.starts_with("claude-") || model.starts_with("deepseek-")
-}
-
-/// Writes the system's files. A folder that has a system file is refused:
-/// its keys open a database already made.
-fn write(dir: &Path, model: &str, programs: &Programs, ports: &Ports) -> Result<(), String> {
+/// The system's name, which is its folder's.
+fn system_name(dir: &Path) -> Result<&str, String> {
     let name = dir
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or("the folder needs a name")?;
     crate::config::check_name("the folder's name", name)?;
+    Ok(name)
+}
+
+/// Writes the system's files. A folder that has a system file is refused:
+/// its keys open a database already made.
+fn write(dir: &Path, model: &Model, programs: &Programs, ports: &Ports) -> Result<(), String> {
+    let name = system_name(dir)?;
     // Both are written into quoted TOML and env lines.
-    if model.is_empty()
-        || !model
-            .chars()
-            .all(|c| c.is_ascii_graphic() && c != '"' && c != '\\')
-    {
-        return Err(format!("{model:?} is not a model's name"));
+    if !model::plain(&model.name) {
+        return Err(format!("{:?} is not a model's name", model.name));
     }
     if dir.join("fella.toml").exists() {
         return Err(format!("{} already has a system", dir.display()));
@@ -366,7 +354,10 @@ FELLA_APP_ROLE={APP_ROLE}"
         ("broker", database.clone()),
         (
             "agent-workspace",
-            format!("AW_API_KEY={aw_key}\nAW_UPSTREAM_API_KEY=ollama"),
+            format!(
+                "AW_API_KEY={aw_key}\n# The key to the model's provider.\nAW_UPSTREAM_API_KEY={}",
+                model.key
+            ),
         ),
         (
             "server",
@@ -398,14 +389,17 @@ GIT_CONFIG_VALUE_2=30"
 FELLA_URL=http://127.0.0.1:{server}
 FELLA_KEY_FILE={at}/key
 FELLA_AW_URL=http://127.0.0.1:{aw}
-FELLA_MODEL={model}
-"
+FELLA_MODEL={}
+",
+            model.name
         ),
     )?;
-    plain(
-        &dir.join("aw/prices.toml"),
-        &format!(
-            "# A local model costs nothing.
+    // A provider's models have prices, which agent-workspace knows.
+    if model.is_local() {
+        plain(
+            &dir.join("aw/prices.toml"),
+            &format!(
+                "# A local model costs nothing.
 [[model]]
 prefix = \"{}\"
 input = 0
@@ -414,9 +408,10 @@ cache_read = 0
 cache_write_5m = 0
 cache_write_1h = 0
 ",
-            model.to_lowercase()
-        ),
-    )?;
+                model.name.to_lowercase()
+            ),
+        )?;
+    }
     plain(&dir.join(".gitignore"), "*\n")?;
     if programs.database == Database::Docker {
         plain(
@@ -443,12 +438,12 @@ volumes:
     // Last, so a folder with a system file is a whole system.
     plain(
         &dir.join("fella.toml"),
-        &processes(name, &at.to_string(), programs, ports),
+        &processes(name, &at.to_string(), &model.url, programs, ports),
     )
 }
 
 /// The system file.
-fn processes(name: &str, at: &str, programs: &Programs, ports: &Ports) -> String {
+fn processes(name: &str, at: &str, upstream: &str, programs: &Programs, ports: &Ports) -> String {
     let (server_bin, broker_bin, aw_bin) = (
         programs.server.display(),
         programs.broker.display(),
@@ -506,11 +501,11 @@ env_files = ["env/broker"]
 after = ["migrate"]
 ready = "unix://{at}/broker/broker.sock"
 
-# Runs the agents, on the models Ollama serves. It needs Docker too, so it
-# starts once Postgres shows that Docker is there.
+# Runs the agents, on the models served at the address after --upstream. Its
+# sandboxes need Docker, so it starts once Postgres shows that Docker is there.
 [[process]]
 name = "agent-workspace"
-run = ["{aw_bin}", "serve", "--addr", "127.0.0.1:{aw}", "--upstream", "http://127.0.0.1:11434"]
+run = ["{aw_bin}", "serve", "--addr", "127.0.0.1:{aw}", "--upstream", "{upstream}"]
 env_files = ["env/agent-workspace"]
 after = ["postgres"]
 ready = "http://127.0.0.1:{aw}/v1/health"
@@ -672,12 +667,27 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
+    // Made once and kept for the whole test run, so a `Welcome` can borrow it.
+    fn local_model() -> &'static Model {
+        static MODEL: std::sync::LazyLock<Model> =
+            std::sync::LazyLock::new(|| Model::ollama("qwen2.5:7b"));
+        &MODEL
+    }
+
+    fn hosted(key: &str) -> Model {
+        Model {
+            name: "claude-sonnet-5-5".into(),
+            url: "https://api.anthropic.com".into(),
+            key: key.into(),
+        }
+    }
+
     fn welcome(foreground: bool) -> Welcome<'static> {
         Welcome {
             dir: "~/work/my-desk",
             folder: "my-desk",
             fella: "fella",
-            model: "qwen2.5:7b",
+            model: local_model(),
             local: false,
             port: 7080,
             foreground,
@@ -703,18 +713,33 @@ mod tests {
     }
 
     #[test]
-    fn a_providers_model_is_told_to_set_the_provider_not_pulled() {
-        let text = Welcome {
-            model: "claude-sonnet-5-5",
-            ..welcome(false)
-        }
-        .text(false);
-        assert!(!text.contains("ollama pull"), "{text}");
-        assert!(
-            text.contains("claude-sonnet-5-5 is a provider's model"),
-            "{text}"
-        );
-        assert!(text.contains("quickstart.html#api-provider"), "{text}");
+    fn a_providers_model_needs_a_key_and_no_download() {
+        let text = |model: &Model| {
+            Welcome {
+                model,
+                ..welcome(false)
+            }
+            .text(false)
+        };
+        let without = text(&hosted(model::NO_KEY));
+        assert!(!without.contains("ollama"), "{without}");
+        assert!(without.contains("AW_UPSTREAM_API_KEY"), "{without}");
+        let with = text(&hosted("sk-secret"));
+        assert!(!with.contains("AW_UPSTREAM_API_KEY"), "{with}");
+        assert!(!with.contains("sk-secret"), "{with}");
+    }
+
+    #[test]
+    fn a_providers_key_is_in_its_process_file_alone() {
+        let dir = folder("hosted");
+        write(&dir, &hosted("sk-secret"), &programs(), &PORTS).unwrap();
+        let read = |file: &str| fs::read_to_string(dir.join(file)).unwrap();
+        assert!(read("env/agent-workspace").contains("AW_UPSTREAM_API_KEY=sk-secret\n"));
+        let system = read("fella.toml");
+        assert!(system.contains(r#""--upstream", "https://api.anthropic.com""#));
+        assert!(!system.contains("sk-secret") && !read("app.env").contains("sk-secret"));
+        assert!(!dir.join("aw/prices.toml").exists(), "it is not free");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -768,7 +793,7 @@ mod tests {
     fn two_systems_of_one_name_have_databases_of_their_own() {
         let name = |parent: &str| {
             let dir = folder(parent).join("desk");
-            write(&dir, MODEL, &programs(), &PORTS).unwrap();
+            write(&dir, local_model(), &programs(), &PORTS).unwrap();
             let text = fs::read_to_string(dir.join("compose.yaml")).unwrap();
             text.lines()
                 .find(|l| l.starts_with("name: fella-desk-"))
@@ -803,7 +828,7 @@ mod tests {
     #[test]
     fn a_new_system_reads_as_a_system_file_and_keeps_its_keys_private() {
         let dir = folder("desk");
-        write(&dir, MODEL, &programs(), &PORTS).unwrap();
+        write(&dir, local_model(), &programs(), &PORTS).unwrap();
         let config = crate::config::load(&dir.join("fella.toml")).unwrap();
         assert_eq!(config.name, "desk");
         assert_eq!(config.processes.last().unwrap().name, "server");
@@ -831,7 +856,7 @@ mod tests {
 
         // A second time changes nothing: its keys open the database.
         let before = fs::read_to_string(dir.join("env/server")).unwrap();
-        assert!(write(&dir, MODEL, &programs(), &PORTS).is_err());
+        assert!(write(&dir, local_model(), &programs(), &PORTS).is_err());
         assert_eq!(fs::read_to_string(dir.join("env/server")).unwrap(), before);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -843,7 +868,7 @@ mod tests {
             database: Database::Local("/opt/pg/bin".into()),
             ..programs()
         };
-        write(&dir, MODEL, &local, &PORTS).unwrap();
+        write(&dir, local_model(), &local, &PORTS).unwrap();
         assert!(!dir.join("compose.yaml").exists());
         let config = crate::config::load(&dir.join("fella.toml")).unwrap();
         assert!(config.processes.iter().all(|p| p.program != "docker"));
@@ -865,11 +890,11 @@ mod tests {
     #[test]
     fn a_name_or_path_that_cannot_work_is_refused_before_anything_is_written() {
         for (dir, model) in [
-            (folder("My Desk"), MODEL),
-            (folder(&"long".repeat(30)), MODEL),
+            (folder("My Desk"), "qwen2.5:7b"),
+            (folder(&"long".repeat(30)), "qwen2.5:7b"),
             (folder("desk-two"), "a\"b"),
         ] {
-            assert!(write(&dir, model, &programs(), &PORTS).is_err());
+            assert!(write(&dir, &Model::ollama(model), &programs(), &PORTS).is_err());
             assert!(!dir.exists());
         }
     }
