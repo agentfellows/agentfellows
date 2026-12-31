@@ -2,7 +2,9 @@
 
 Every change worth knowing about to the server, its API, `fella` and the SDK, newest first. The format follows [Keep a Changelog](https://keepachangelog.com), and versions will follow [Semantic Versioning](https://semver.org): before 1.0, a minor version may change the API. [agent-shift](shift/CHANGELOG.md) keeps its own.
 
-## Unreleased
+## 0.6.3
+
+One command now takes a new person from the install to an open console, and your API key is never kept in a file.
 
 ### Added
 
