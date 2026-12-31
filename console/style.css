@@ -1053,6 +1053,54 @@ tr.removed .who-is {
   color: var(--good);
 }
 
+/* The first steps in a new project, above the Overview's figures. */
+
+.first-steps {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.first-steps li {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.first-steps p {
+  margin: 0.1rem 0 0;
+}
+
+.first-steps li.done b {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.first-steps .tick {
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.first-steps .done .tick {
+  border-color: transparent;
+  background: var(--good-soft);
+  color: var(--good);
+}
+
+.first-steps .next .tick {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 /* The Overview's figures across the top. */
 
 .stats {

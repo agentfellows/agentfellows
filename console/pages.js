@@ -4,6 +4,7 @@
 import { api, session } from "./api.js";
 import { dollars, failure, h, names, pageHead, panel, quiet } from "./dom.js";
 import { createPasskey, usePasskey } from "./passkeys.js";
+import { gettingStarted } from "./getting-started.js";
 import { insightsSection } from "./insights.js";
 import { runTable } from "./runs.js";
 
@@ -295,8 +296,10 @@ export async function overview(main, { signal }) {
       );
 
   const server = panel("Server", { action: h("a", { class: "panel-link", href: "/health" }, "Health") }, health);
+  const first = await gettingStarted(read, list(recent, "runs"), list(budgets, "budgets"));
   main.replaceChildren(
     head,
+    ...(first ? [first] : []),
     stats,
     insightsSection(api, signal, who, list(budgets, "budgets")),
     h(
