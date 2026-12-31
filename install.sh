@@ -6,6 +6,8 @@
 #
 # FELLA_BIN_DIR: where the programs go, ~/.local/bin unless given.
 # FELLA_VERSION: the release, such as v0.4.1; the latest unless given.
+# FELLA_NO_SETUP: set to anything, only installs. Otherwise a person at a
+# terminal who had no fella yet goes on to set up their first system.
 #
 # For an Apple silicon Mac, and Linux on x86-64 or arm64. To prepare a
 # Linux server with Docker and the compose file, use deploy/install.sh.
@@ -61,6 +63,8 @@ expected=$(cut -d' ' -f1 "$work/$name.tar.gz.sha256")
 
 tar -xzf "$work/$name.tar.gz" -C "$work"
 mkdir -p "$bin_dir"
+had=
+[ ! -e "$bin_dir/fella" ] || had=yes
 for program in fella fella-server fella-broker fella-fs aw; do
 	# Copied beside, then moved over the old one in one step, so a program
 	# that is running keeps its file.
@@ -70,21 +74,57 @@ for program in fella fella-server fella-broker fella-fs aw; do
 done
 echo "Installed fella $version in $bin_dir"
 
+# This script is read from curl, so a person's answers come from the terminal
+# itself. With none, as in CI, nothing is asked.
+person=
+if [ -z "${FELLA_NO_SETUP:-}" ] && [ -t 1 ] && (: </dev/tty) 2>/dev/null; then person=yes; fi
+
+fella=fella
 case ":$PATH:" in
 *":$bin_dir:"*) ;;
 *)
-	echo
-	echo "$bin_dir is not on your PATH. Add it, in your shell's profile:"
-	echo "  export PATH=\"$bin_dir:\$PATH\""
+	fella="$bin_dir/fella"
+	line="export PATH=\"$bin_dir:\$PATH\""
+	case "${SHELL:-}" in
+	*/zsh) profile=$HOME/.zshrc ;;
+	*/bash) if [ "$(uname -s)" = Darwin ]; then profile=$HOME/.bash_profile; else profile=$HOME/.bashrc; fi ;;
+	*) profile= ;;
+	esac
+	answer=n
+	if [ -n "$person" ] && [ -n "$profile" ] && ! grep -qsF "$line" "$profile"; then
+		printf '\nAdd fella to your PATH, in %s, so you can type "fella" anywhere? [Y/n] ' "$profile"
+		read -r answer </dev/tty || answer=n
+	fi
+	case "$answer" in
+	"" | [Yy]*)
+		printf '\n# fella, from AgentFellows\n%s\n' "$line" >>"$profile"
+		echo "Added. Terminals you open from now on have it."
+		;;
+	*)
+		if [ -n "$profile" ] && grep -qsF "$line" "$profile"; then
+			echo "It is on your PATH in terminals you open from now on."
+		else
+			echo
+			echo "$bin_dir is not on your PATH. Add it, in your shell's profile:"
+			echo "  $line"
+		fi
+		;;
+	esac
 	;;
 esac
 
-echo
-echo "Next:"
-echo "  fella init            # asks for a folder and your API key"
-echo "  cd my-desk"
-if [ "$(uname -s)" = Darwin ]; then
-	echo "  fella up"
+if [ -n "$had" ]; then
+	echo
+	echo "fella is updated. A system that is running uses it after:  $fella restart"
+	echo "To set up a new system:  $fella init"
+elif [ -n "$person" ]; then
+	rm -rf "$work"
+	"$bin_dir/fella" init </dev/tty || {
+		echo
+		echo "To set up your system another time:  $fella init"
+		exit 1
+	}
 else
-	echo "  fella up --foreground"
+	echo
+	echo "To set up your system and start it:  $fella init"
 fi
