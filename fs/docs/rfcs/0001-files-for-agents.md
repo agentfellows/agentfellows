@@ -32,7 +32,7 @@ A backend for S3 and the stores that speak it (R2, B2, MinIO): a bucket and a pr
 
 ## Not in this
 
-- Deleting a file: no tool deletes. A file can be moved, which a person may be asked about.
+- Deleting a file: no tool deletes. A file can be moved, which a person may be asked about. A program that uses the library can remove a file or a folder with `Backend::remove`, which no tool calls.
 - Binary files: read as a description, never as bytes. Images for models are later.
 - A command-line interface over files in the style of a shell, as the AgentVFS specification proposes: to be read and weighed once this exists.
 

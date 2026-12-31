@@ -38,7 +38,7 @@ A bucket has keys and no real folders. A folder is every key that begins with it
 | `make_folder` | A folder, and any it is in | `--change` |
 | `move` | A file or folder moved where nothing is (destructive) | `--change` |
 
-None of the tools deletes. Each tool's MCP annotations say whether it reads, writes or may lose what was there, so a client can ask a person first.
+None of the tools deletes. A program that uses the library can, with `Backend::remove`, which no tool calls. Each tool's MCP annotations say whether it reads, writes or may lose what was there, so a client can ask a person first.
 
 ## Paths
 

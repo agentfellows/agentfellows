@@ -76,4 +76,9 @@ pub trait Backend: Send + Sync {
 
     /// Moves `from` to `to`, which must not exist.
     fn rename(&self, from: &Rel, to: &Rel) -> impl Future<Output = Result<(), Error>> + Send;
+
+    /// Removes the file `path`, or the folder with everything in it, for
+    /// good. For the program that uses this library: no tool calls it, so
+    /// no agent can. A removal cut short is finished by asking again.
+    fn remove(&self, path: &Rel) -> impl Future<Output = Result<(), Error>> + Send;
 }
