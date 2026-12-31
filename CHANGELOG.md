@@ -2,7 +2,9 @@
 
 Every change worth knowing about to the server, its API, `fella` and the SDK, newest first. The format follows [Keep a Changelog](https://keepachangelog.com), and versions will follow [Semantic Versioning](https://semver.org): before 1.0, a minor version may change the API. [agent-shift](shift/CHANGELOG.md) keeps its own.
 
-## Unreleased
+## 0.6.1
+
+A first start on a laptop now shows each step and says what went wrong, and a system can run without Docker.
 
 ### Changed
 
@@ -18,7 +20,6 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 - **The first start waits for the database's download:** `fella up` gave up after two minutes.
 - **A system comes back after a restart of the computer when Docker opens slowly** (new systems): Postgres and agent-workspace wait for Docker. They used to give up after 15 seconds.
 - **A system can be deleted and made again with the same name** (new systems): each has a database volume of its own.
-
 - **A run on `claude-code` says when Claude Code is not installed:** where nobody turned it on, the run failed with Docker's "pull access denied". Its reason now says that Claude Code is not installed there, and which setting installs it.
 
 ## 0.6.0
