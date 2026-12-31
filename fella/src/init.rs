@@ -19,7 +19,8 @@ use crate::paint::{self, BOLD, GREY, RESET};
 /// The database role of the server and the broker.
 const APP_ROLE: &str = "fella_app";
 
-const USAGE: &str = "usage: fella init [DIR] [--model MODEL] [--aw PATH] [--local]";
+const USAGE: &str =
+    "usage: fella init [DIR] [--model MODEL] [--local] [--no-start] [--foreground] [--aw PATH]";
 
 /// The folder a new system goes in, inside the current one, unless another
 /// is named.
@@ -45,21 +46,41 @@ struct Ports {
     aw: u16,
 }
 
-/// Makes a new system in the folder the arguments name.
-pub fn run(args: &[String]) -> Result<(), String> {
+/// A new system that a person at a terminal wants started.
+pub struct Made {
+    pub file: PathBuf,
+    pub foreground: bool,
+    /// A provider's key that could not be saved, for this start alone.
+    pub key: Option<String>,
+}
+
+/// Makes a new system in the folder the arguments name. For a person at a
+/// terminal, `main` then starts it, unless they said not to.
+pub fn run(args: &[String]) -> Result<Option<Made>, String> {
     let mut dir: Option<&str> = None;
     let mut named_model: Option<&str> = None;
     let mut aw: Option<&str> = None;
     let mut local = false;
+    let mut start = ask::in_terminal();
+    let mut foreground = !cfg!(target_os = "macos");
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--model" => named_model = Some(it.next().ok_or("--model needs a name")?),
             "--aw" => aw = Some(it.next().ok_or("--aw needs a path")?),
             "--local" => local = true,
+            "--no-start" => start = false,
+            "--foreground" => foreground = true,
             s if s.starts_with('-') || dir.is_some() => return Err(USAGE.into()),
             s => dir = Some(s),
         }
+    }
+    if start {
+        println!(
+            "\n{}\nA few questions, and your system is running.",
+            paint::paint(BOLD, "Welcome to AgentFellows")
+        );
+        ask::step(1, "Folder");
     }
     let dir = match dir {
         Some(named) => PathBuf::from(named),
@@ -75,7 +96,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     // Checked before the other questions, so nobody answers them in vain.
     system_name(&dir)?;
+    if start {
+        println!("  {} {}", paint::good(), crate::begin::typed(&dir));
+        ask::step(2, "Model");
+    }
     let mut model = model::choose(named_model)?;
+    if start {
+        ask::step(3, "Start");
+    }
     let programs = Programs {
         database: if local {
             docker::local()?
@@ -95,12 +123,22 @@ pub fn run(args: &[String]) -> Result<(), String> {
         aw: free_port(7181)?,
     };
     // Last, so nothing is left in the store by a system that was not made.
-    model.kept = keep_key(&dir, &model)?;
+    if !model.is_local() {
+        model.kept = Some(service(system_name(&dir)?)?);
+    }
+    let saved = keep_key(&model);
     if let Err(e) = write(&dir, &model, &programs, &ports) {
         if let Some(service) = &model.kept {
             keystore::forget(service, model::KEY);
         }
         return Err(e);
+    }
+    if start {
+        return Ok(Some(Made {
+            file: dir.join("fella.toml"),
+            foreground,
+            key: (!saved && !model.is_local() && model.key != model::NO_KEY).then_some(model.key),
+        }));
     }
     // As it was typed, so the lines can be copied when fella is not on
     // PATH; a path to it is made whole, as the first line changes folder.
@@ -122,58 +160,91 @@ pub fn run(args: &[String]) -> Result<(), String> {
         model: &model,
         local: matches!(programs.database, Database::Local(_)),
         port: ports.server,
-        foreground: !cfg!(target_os = "macos"),
+        foreground,
     };
     print!("{}", welcome.text(paint::on()));
-    Ok(())
+    Ok(None)
 }
 
-/// Puts a provider's key in the system's own store, under a name of this
-/// system's, and answers that name. Nothing when there is no store, or it
-/// refuses, as a Mac's does over SSH: the key then goes in a file.
-fn keep_key(dir: &Path, model: &Model) -> Result<Option<String>, String> {
-    if model.is_local() || !ask::in_terminal() || !keystore::available() {
-        return Ok(None);
+/// The name a new system's key is kept under in the store.
+pub fn service(system: &str) -> Result<String, String> {
+    Ok(format!("fella-{system}-{}", &secret()?[..6]))
+}
+
+/// Puts a provider's key in the system's own store. Whether it is there now:
+/// not when there is no store, or it refuses, as a Mac's does over SSH.
+fn keep_key(model: &Model) -> bool {
+    let Some(service) = &model.kept else {
+        return false;
+    };
+    if model.key == model::NO_KEY || !ask::in_terminal() || !keystore::available() {
+        return false;
     }
-    let service = format!("fella-{}-{}", system_name(dir)?, &secret()?[..6]);
-    if model.key != model::NO_KEY
-        && let Err(why) = keystore::save(&service, model::KEY, &model.key)
-    {
-        println!(
-            "  {} {why}. It is in a file only you can read.",
-            paint::note()
-        );
-        return Ok(None);
+    match keystore::save(service, model::KEY, &model.key) {
+        Ok(()) => true,
+        Err(why) => {
+            println!(
+                "  {} {why}. Add it again with  {} key",
+                paint::note(),
+                crate::begin::program()
+            );
+            false
+        }
     }
-    Ok(Some(service))
 }
 
 /// Asks where the system goes. With no terminal to ask in, such as a
 /// script's, it is the folder offered.
 fn ask_folder() -> Result<PathBuf, String> {
     let here = std::env::current_dir().map_err(|e| e.to_string())?;
-    let offered = here.join(FOLDER);
     if !ask::in_terminal() {
-        return Ok(offered);
+        return Ok(here.join(FOLDER));
     }
+    // A name no other system has: two of one name cannot run together.
+    let free = |name: &String| !here.join(name).exists() && !crate::begin::known(name);
+    let offered = (2..100)
+        .map(|n| format!("{FOLDER}-{n}"))
+        .fold(None, |found: Option<String>, name| {
+            found.or_else(|| free(&name).then_some(name))
+        });
+    let offered = match offered {
+        Some(other) if !free(&FOLDER.to_string()) => other,
+        _ => FOLDER.to_string(),
+    };
     let enter = format!(
         "Press Enter for {}, or type another.",
-        crate::begin::typed(&offered)
+        crate::begin::typed(&here.join(&offered))
     );
-    ask::heading("Where should your new system go?", &[&enter]);
-    let typed = ask::line("  ")?;
-    Ok(chosen(&typed, &here, &crate::places::home()))
+    let mut help = vec!["Everything it keeps stays in one folder.", &enter];
+    let asks = crate::begin::guarded(&here).map(|folder| {
+        format!("macOS will ask whether fella may use {folder}. A folder such as ~/my-desk needs no permission.")
+    });
+    help.extend(asks.as_deref());
+    ask::heading("Where should your new system go?", &help);
+    loop {
+        let typed = ask::line("  ")?;
+        let typed = if typed.is_empty() { &offered } else { &typed };
+        let dir = chosen(typed, &here, &crate::places::home());
+        // Asked again, rather than ending the setup.
+        match system_name(&dir) {
+            Err(why) => println!("  {why}"),
+            Ok(_) if dir.join("fella.toml").exists() => {
+                println!("  There is a system in that folder already. Type another.");
+            }
+            Ok(name) if crate::begin::known(name) => {
+                println!("  Another system is called {name}. Type another folder.");
+            }
+            Ok(_) => return Ok(dir),
+        }
+    }
 }
 
-/// The folder a person typed: none is the one offered, and `~`, which no
-/// shell has read here, is the home folder.
+/// The folder a person typed: `~`, which no shell has read here, is the home
+/// folder.
 fn chosen(typed: &str, here: &Path, home: &Path) -> PathBuf {
-    match typed {
-        "" => here.join(FOLDER),
-        _ => match typed.strip_prefix("~/") {
-            Some(rest) => home.join(rest),
-            None => here.join(typed),
-        },
+    match typed.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None => here.join(typed),
     }
 }
 
@@ -385,11 +456,8 @@ FELLA_APP_ROLE={APP_ROLE}"
             "agent-workspace",
             match model.kept {
                 Some(_) => format!("AW_API_KEY={aw_key}"),
-                None => format!(
-                    "AW_API_KEY={aw_key}\n# The key to the model's provider.\n{}={}",
-                    model::KEY,
-                    model.key
-                ),
+                // Ollama reads no key, and agent-workspace wants one set.
+                None => format!("AW_API_KEY={aw_key}\n{}={}", model::KEY, model.key),
             },
         ),
         (
@@ -488,13 +556,8 @@ fn processes(name: &str, at: &str, model: &Model, programs: &Programs, ports: &P
         aw,
     } = ports;
     let upstream = &model.url;
-    // `fella` reads the key as it starts the process, from the service named.
     let kept = match &model.kept {
-        Some(service) => format!(
-            "# Your provider's API key is in {}. `fella key` changes it.\nsecrets = {{ {} = \"{service}\" }}\n",
-            keystore::name(),
-            model::KEY
-        ),
+        Some(service) => model::secrets_line(service),
         None => String::new(),
     };
     let database = match &programs.database {
@@ -774,19 +837,6 @@ mod tests {
     }
 
     #[test]
-    fn a_providers_key_is_in_its_process_file_alone() {
-        let dir = folder("hosted");
-        write(&dir, &hosted("sk-secret"), &programs(), &PORTS).unwrap();
-        let read = |file: &str| fs::read_to_string(dir.join(file)).unwrap();
-        assert!(read("env/agent-workspace").contains("AW_UPSTREAM_API_KEY=sk-secret\n"));
-        let system = read("fella.toml");
-        assert!(system.contains(r#""--upstream", "https://api.anthropic.com""#));
-        assert!(!system.contains("sk-secret") && !read("app.env").contains("sk-secret"));
-        assert!(!dir.join("aw/prices.toml").exists(), "it is not free");
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
     fn a_key_in_the_systems_store_is_in_no_file() {
         let dir = folder("kept");
         let model = Model {
@@ -798,6 +848,7 @@ mod tests {
             let text = fs::read_to_string(dir.join(file)).unwrap();
             assert!(!text.contains("sk-secret"), "{file}: {text}");
         }
+        assert!(!dir.join("aw/prices.toml").exists(), "it is not free");
         let config = crate::config::load(&dir.join("fella.toml")).unwrap();
         let secrets: Vec<_> = config.processes.iter().flat_map(|p| &p.secrets).collect();
         let kept = (model::KEY.to_string(), "fella-kept-a1b2c3".to_string());
@@ -846,7 +897,6 @@ mod tests {
     #[test]
     fn a_typed_folder_is_taken_from_here_or_home() {
         let (here, home) = (Path::new("/work"), Path::new("/home/ada"));
-        assert_eq!(chosen("", here, home), Path::new("/work/my-desk"));
         assert_eq!(chosen("desk", here, home), Path::new("/work/desk"));
         assert_eq!(chosen("~/desk", here, home), Path::new("/home/ada/desk"));
         assert_eq!(chosen("/srv/desk", here, home), Path::new("/srv/desk"));

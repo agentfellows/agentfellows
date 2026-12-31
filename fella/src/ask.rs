@@ -17,6 +17,18 @@ pub fn in_terminal() -> bool {
     can_ask() && std::io::stdout().is_terminal()
 }
 
+/// The steps of a first setup, in `fella init`.
+pub const STEPS: usize = 4;
+
+/// Prints where a person is in a first setup.
+pub fn step(number: usize, title: &str) {
+    println!(
+        "\n{}  {}",
+        paint(GREY, &format!("Step {number} of {STEPS}")),
+        paint(BOLD, title)
+    );
+}
+
 /// Prints a question, and under it what helps to answer it.
 pub fn heading(question: &str, help: &[&str]) {
     println!("\n{} {}", paint(BOLD, "◆"), paint(BOLD, question));

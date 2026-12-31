@@ -1,6 +1,8 @@
 //! The operating system's own store for keys: the Keychain on macOS, and on
 //! Linux the desktop's keyring, through `secret-tool`. Keys there are
 //! encrypted on disk, and are in no file that could be copied or committed.
+//! Where there is no store, as on a Linux server, a key comes from an
+//! environment variable: fella never writes one to a file.
 //!
 //! Each is reached through the system's own program, not from fella itself:
 //! macOS knows a program by its exact build, and would ask the person again
@@ -52,6 +54,15 @@ fn lookup(service: &str, account: &str) -> Command {
         command.args(["lookup", "service", service, "account", account]);
     }
     command
+}
+
+/// The key a process is given as the variable `name`: from fella's own
+/// environment when it is set there, else from the store.
+pub fn find(service: &str, name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .filter(|key| !key.is_empty())
+        .or_else(|| read(service, name))
 }
 
 /// The key kept for `account` under `service`, if there is one that can be

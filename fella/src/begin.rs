@@ -25,12 +25,32 @@ const LOG_LINES: usize = 8;
 /// `fella` and `words` as a person can type them here: with `-c` unless
 /// this folder is the system's.
 pub fn command(config: &Config, words: &str) -> String {
-    let fella = std::env::args().next().unwrap_or("fella".into());
+    let fella = program();
     let here = std::fs::canonicalize("fella.toml").ok();
     if here.is_some() && here == std::fs::canonicalize(&config.path).ok() {
         return format!("{fella} {words}");
     }
     format!("{fella} {words} -c {}", typed(&config.path))
+}
+
+/// fella as a person typed it: a path when it is not on their `PATH`.
+pub fn program() -> String {
+    let typed_as = std::env::args().next().unwrap_or("fella".into());
+    if typed_as.contains('/')
+        && let Ok(whole) = std::path::absolute(&typed_as)
+    {
+        return typed(&whole);
+    }
+    typed_as
+}
+
+/// Whether a system called `name` runs now, or starts at login.
+pub fn known(name: &str) -> bool {
+    let runs = status::read(&places::status_file(name))
+        .ok()
+        .flatten()
+        .is_some_and(|s| !s.ended && status::alive(s.supervisor_pid));
+    runs || cfg!(target_os = "macos") && crate::launchd::plist_path(name).exists()
 }
 
 /// A path as a person would type it: the home folder as `~`, and quotes
@@ -77,7 +97,7 @@ pub fn check(config: &Config) -> Result<(), String> {
         p.env.iter().any(|(_, v)| v == NO_KEY)
             || p.secrets
                 .iter()
-                .any(|(name, service)| crate::keystore::read(service, name).is_none())
+                .any(|(name, service)| crate::keystore::find(service, name).is_none())
     };
     if config.processes.iter().any(no_key) {
         println!(
@@ -170,9 +190,7 @@ pub fn wait_until_up(config: &Config, began: u64, timeout: Duration) -> Result<(
     // Each process's state as last shown, and when it first started.
     let mut shown: HashMap<String, (State, u32)> = HashMap::new();
     let mut first: HashMap<String, Instant> = HashMap::new();
-    // The system's path is a real one, with no links in it: so must home be.
-    let home = std::fs::canonicalize(places::home()).unwrap_or_default();
-    let guarded = guarded_folder(&config.path, &home);
+    let guarded = guarded(&config.path);
     for turn in 0usize.. {
         std::thread::sleep(Duration::from_millis(200));
         let late = Instant::now() > deadline;
@@ -269,6 +287,13 @@ pub fn wait_until_up(config: &Config, began: u64, timeout: Duration) -> Result<(
     Ok(())
 }
 
+/// The folder macOS guards that `path` is in, if any.
+pub fn guarded(path: &Path) -> Option<&'static str> {
+    // The path is a real one, with no links in it: so must home be.
+    let home = std::fs::canonicalize(places::home()).unwrap_or_default();
+    guarded_folder(path, &home)
+}
+
 /// The folder of `home` that macOS guards and `path` is in. A program started
 /// at login needs the person's word to read these, whatever the terminal may.
 fn guarded_folder(path: &Path, home: &Path) -> Option<&'static str> {
@@ -357,6 +382,57 @@ fn end_of(log: &str, lines: usize) -> Vec<String> {
     said[said.len().saturating_sub(lines)..].to_vec()
 }
 
+/// The last step of a first setup: opens the console in the browser, at a link
+/// that makes this person its first member. `link` is what `fella invite`
+/// printed.
+pub fn open_console(name: &str, link: &str) {
+    let opened = can_show_browser() && {
+        let program = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        let mut open = Command::new(program);
+        open.arg(link);
+        output(open, Duration::from_secs(10)).is_ok_and(|out| out.status.success())
+    };
+    println!("  {} {name} is invited, as an admin", good());
+    if opened {
+        println!(
+            "  {} The console is open in your browser. If you do not see it, open:",
+            good()
+        );
+    } else {
+        println!("  {} Open this link in your browser:", note());
+    }
+    println!("\n    {}\n", paint(BOLD, link));
+    println!("  There, choose how you sign in: your fingerprint or your computer's lock.");
+    println!("  Then make your first agent: Agents, New agent.");
+    println!("  The link works once, for 24 hours.");
+}
+
+/// Whether a browser opened here would show in front of the person: not over
+/// SSH, nor on a Linux machine with no screen.
+fn can_show_browser() -> bool {
+    let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    !set("SSH_CONNECTION")
+        && (cfg!(target_os = "macos") || set("DISPLAY") || set("WAYLAND_DISPLAY"))
+}
+
+/// The name of the person whose account this is, for the console.
+pub fn person() -> String {
+    let mut full = Command::new("id");
+    full.arg("-F");
+    let full = output(full, Duration::from_secs(5))
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .filter(|name| !name.is_empty());
+    full.or_else(|| std::env::var("USER").ok())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("Admin".into())
+}
+
 /// What a person can do once the system is up.
 pub fn next_steps(config: &Config, at_login: bool) {
     let again = if at_login {
@@ -377,10 +453,10 @@ pub fn next_steps(config: &Config, at_login: bool) {
     });
     if let Some(origin) = console {
         println!(
-            "  Join the console  {}",
+            "  Invite people     {}",
             command(config, "invite \"Your name\"")
         );
-        println!("  Open it again at  {origin}");
+        println!("  The console       {origin}");
     }
     if at_login {
         println!("  Stop the system   {}", command(config, "down"));

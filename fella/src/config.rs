@@ -118,6 +118,19 @@ pub struct Config {
     pub before_start: Vec<String>,
 }
 
+impl Config {
+    /// Gives a secret's value to the processes that read it, in place of the
+    /// store's, for as long as this `Config` is used.
+    pub fn give(&mut self, name: &str, value: &str) {
+        for p in &mut self.processes {
+            if p.secrets.iter().any(|(n, _)| n == name) {
+                p.secrets.retain(|(n, _)| n != name);
+                p.env.push((name.into(), value.into()));
+            }
+        }
+    }
+}
+
 /// How `fella update` treats this version of the system (RFC 0002). A
 /// command left out is a step skipped.
 #[derive(Debug, Clone, Default)]
