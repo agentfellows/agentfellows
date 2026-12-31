@@ -407,7 +407,7 @@ pub fn open_console(name: &str, link: &str) {
     }
     println!("\n    {}\n", paint(BOLD, link));
     println!("  There, choose how you sign in: your fingerprint or your computer's lock.");
-    println!("  Then make your first agent: Agents, New agent.");
+    println!("  The Overview then shows your first steps.");
     println!("  The link works once, for 24 hours.");
 }
 

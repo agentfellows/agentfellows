@@ -58,7 +58,7 @@ You can also find packages for each platform on the [releases page](https://gith
 
 You'll need an API key from a model provider, such as Anthropic, and Docker running if you want coding agents. If you have no Docker, `fella init` offers to run without it. To use a model on your own computer instead, see [Another model](https://agentfellows.dev/docs/quickstart#another-model).
 
-**1. Make a system.** `fella init` takes you through it: a folder, your API key, which it tries with your provider, and then it starts the system and opens the console in your browser. The installer above starts it for you the first time.
+**1. Make a system.** `fella init` takes you through it: a folder, a model from your provider, your API key, which it tries, and then it starts the system and opens the console in your browser. The installer above starts it for you the first time.
 
 ```sh
 fella init

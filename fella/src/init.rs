@@ -466,6 +466,10 @@ FELLA_APP_ROLE={APP_ROLE}"
                 "{database}
 FELLA_AW_KEY={aw_key}
 FELLA_SERVICES=FELLA_AW_KEY=http://127.0.0.1:{aw}
+# What the console offers a new agent, read when the project is made. Later
+# changes are made on the console's Models page.
+FELLA_PROVIDER={}
+FELLA_MODELS={}
 # git fetches a plugin from the address that was checked, and no other.
 # It gives up on a download slower than 1 kB a second for 30 seconds.
 GIT_CONFIG_COUNT=3
@@ -474,7 +478,9 @@ GIT_CONFIG_VALUE_0=false
 GIT_CONFIG_KEY_1=http.lowSpeedLimit
 GIT_CONFIG_VALUE_1=1000
 GIT_CONFIG_KEY_2=http.lowSpeedTime
-GIT_CONFIG_VALUE_2=30"
+GIT_CONFIG_VALUE_2=30",
+                model.provider,
+                model.offered().join(",")
             ),
         ),
     ] {
@@ -495,7 +501,9 @@ FELLA_MODEL={}
             model.name
         ),
     )?;
-    // A provider's models have prices, which agent-workspace knows.
+    if !model.prices().is_empty() {
+        plain(&dir.join("aw/prices.toml"), &prices(model.prices()))?;
+    }
     if model.is_local() {
         plain(
             &dir.join("aw/prices.toml"),
@@ -541,6 +549,27 @@ volumes:
         &dir.join("fella.toml"),
         &processes(name, &at.to_string(), model, programs, ports),
     )
+}
+
+/// What a provider's models cost, as agent-workspace reads it.
+fn prices(models: &[model::Listed]) -> String {
+    let mut text = String::from(
+        "# What each model costs, in dollars for a million tokens, so that a budget
+# counts it. From models.dev when this version of fella was made: change a
+# price here when your provider does, then run `fella restart`.
+",
+    );
+    for m in models {
+        text += &format!(
+            "[[model]]\nprefix = \"{}\"\ninput = {}\noutput = {}\ncache_read = {}\ncache_write_5m = {}\n",
+            m.id.to_lowercase(),
+            m.input,
+            m.output,
+            m.cache_read,
+            m.cache_write
+        );
+    }
+    text
 }
 
 /// The system file.
@@ -783,6 +812,8 @@ mod tests {
     fn hosted(key: &str) -> Model {
         Model {
             name: "claude-sonnet-5-5".into(),
+            provider: "Anthropic".into(),
+            listed: Vec::new(),
             url: "https://api.anthropic.com".into(),
             key: key.into(),
             kept: None,

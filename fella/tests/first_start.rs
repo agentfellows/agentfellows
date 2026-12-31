@@ -210,27 +210,27 @@ fn a_wrong_key_or_a_folder_in_use_is_asked_again() {
         "used",
         "Not A Name",
         "desk",
+        "",
+        "",
         "wrong",
-        "https://api.example.com",
-        "model-x",
         "sk-ant-right",
     ];
     let (ok, said) = typing(&root.0, &root.0, INIT, &answers);
     assert!(ok, "{said}");
     assert!(
-        said.contains("did not accept this key: invalid x-api-key"),
+        said.contains("Anthropic did not accept this key: invalid x-api-key"),
         "{said}"
     );
     assert_eq!(kept(&root.0), "sk-ant-right");
 }
 
 #[test]
-fn init_asks_a_person_for_a_folder_and_a_key_and_no_more() {
+fn init_asks_a_person_for_a_folder_a_model_and_a_key_and_no_more() {
     let root = Scratch::new("asks");
     stand_ins(&root.0);
-    let (ok, said) = typing(&root.0, &root.0, INIT, &["desk", "sk-ant-secret1"]);
+    let (ok, said) = typing(&root.0, &root.0, INIT, &["desk", "", "", "sk-ant-secret1"]);
     assert!(ok, "{said}");
-    assert_eq!(said.matches('◆').count(), 2, "{said}");
+    assert_eq!(said.matches('◆').count(), 4, "{said}");
     assert!(!said.contains("sk-ant-secret1"), "the key shows: {said}");
     assert_eq!(kept(&root.0), "sk-ant-secret1");
     let desk = root.0.join("desk");
@@ -255,19 +255,39 @@ fn a_key_from_any_other_provider_goes_to_the_address_given() {
     stand_ins(&root.0);
     let answers = [
         "desk",
-        "key-of-another",
+        "another",
         "https://api.example.com/v1/",
         "model-x",
+        "key-of-another",
     ];
     let (ok, said) = typing(&root.0, &root.0, INIT, &answers);
     assert!(ok, "{said}");
     let system = std::fs::read_to_string(root.0.join("desk/fella.toml")).unwrap();
     assert!(
-        system.contains(r#""--upstream", "https://api.example.com/v1""#),
+        system.contains(r#""--upstream", "https://api.example.com""#),
         "{system}"
     );
     let app = std::fs::read_to_string(root.0.join("desk/app.env")).unwrap();
     assert!(app.contains("FELLA_MODEL=model-x\n"), "{app}");
+}
+
+#[test]
+fn a_provider_and_its_model_are_chosen_from_a_list() {
+    let root = Scratch::new("list");
+    stand_ins(&root.0);
+    // Down once from Anthropic, then a part of a model's name, then a key
+    // that must not go to DeepSeek before one that may.
+    let answers = ["desk", "\u{1b}[B", "pro", "sk-ant-other", "sk-right"];
+    let (ok, said) = typing(&root.0, &root.0, INIT, &answers);
+    assert!(ok, "{said}");
+    assert!(said.contains("That key is Anthropic's"), "{said}");
+    assert_eq!(kept(&root.0), "sk-right");
+    let read = |file: &str| std::fs::read_to_string(root.0.join("desk").join(file)).unwrap();
+    assert!(read("fella.toml").contains("https://api.deepseek.com/anthropic"));
+    assert!(read("app.env").contains("FELLA_MODEL=deepseek-v4-pro\n"));
+    let server = read("env/server");
+    assert!(server.contains("FELLA_PROVIDER=DeepSeek\n"), "{server}");
+    assert!(server.contains("FELLA_MODELS=deepseek-v4-pro,"), "{server}");
 }
 
 #[test]

@@ -10,7 +10,7 @@ AgentFellows has three programs you can run from a terminal. `fella` is the one 
 
 | Command | What it does |
 |---|---|
-| `fella init [DIR]` | Sets up a new system in `DIR`, or in the folder you choose: asks for your API key, starts it and opens the console. `--no-start` only makes it. `--model NAME` sets its model, `--local` runs it without Docker, and `--aw PATH` says where `aw` is |
+| `fella init [DIR]` | Sets up a new system in `DIR`, or in the folder you choose: asks for a model and your API key, starts it and opens the console. `--no-start` only makes it. `--model NAME` sets its model, `--local` runs it without Docker, and `--aw PATH` says where `aw` is |
 | `fella up` | Starts the system now and at every login (macOS). `--foreground` starts it in this terminal |
 | `fella down` | Stops the system until the next `fella up` |
 | `fella restart` | Stops it and starts it again (macOS) |
