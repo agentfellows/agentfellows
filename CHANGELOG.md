@@ -2,6 +2,14 @@
 
 Every change worth knowing about to the server, its API, `fella` and the SDK, newest first. The format follows [Keep a Changelog](https://keepachangelog.com), and versions will follow [Semantic Versioning](https://semver.org): before 1.0, a minor version may change the API. [agent-shift](shift/CHANGELOG.md) keeps its own.
 
+## Unreleased
+
+**Please update: earlier versions have a security gap.**
+
+### Security
+
+- **The model provider no longer acts for a sandboxed agent.** An agent could ask the provider to search the web, fetch a page, or call an MCP server at any address. Those requests did not pass the run's network rules, so data could leave a run that had no network, and most of their cost was not in its budget. They are now refused. Claude Code's own `WebSearch` therefore no longer works in a sandbox: give the agent the project's web search tool, which passes its rules and is recorded.
+
 ## 0.6.4
 
 A first agent now takes a few clicks: setup lists the providers and their models, and the console fills in what you chose.

@@ -36,7 +36,7 @@ permissions:
 
 env:
   # The same agent-workspace the release packages, kept in step by hand.
-  AGENT_WORKSPACE: 6ae2dcea31fecf9b636a8d0a77e221af667a433a
+  AGENT_WORKSPACE: 4539e597a921b038df7199c413f7cad20d0c4524
 
 jobs:
   images:
