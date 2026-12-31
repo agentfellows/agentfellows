@@ -46,7 +46,7 @@ def agent() -> str:
 
     # Where its model is: agent-workspace, with the key the server holds.
     profiles = fella.list_profiles()["profiles"]
-    profile = next((p for p in profiles if p["name"] == "Local"), None)
+    profile = next(iter(profiles), None)
     if profile is None:
         profile = fella.create_profile(
             name="Local",

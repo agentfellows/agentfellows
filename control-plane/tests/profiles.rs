@@ -168,3 +168,40 @@ async fn a_profile_names_its_upstream_and_moves_in_place() {
         "{data}"
     );
 }
+
+/// A profile offers models, the first for a new agent; a change that names
+/// none keeps them, as a client that does not know them sends none.
+#[tokio::test]
+async fn a_profile_offers_models_in_order() {
+    let url = fresh_db().await;
+    let store = profiles::Store::new(pool(&url));
+    let owner = Actor::owner();
+    let with = |models: &[&str]| Profile {
+        models: models.iter().map(|m| m.to_string()).collect(),
+        ..local()
+    };
+    let made = store
+        .create(
+            &owner,
+            COMPANY,
+            with(&[" model-b ", "model-a", "model-b", ""]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(made.models, ["model-b", "model-a"]);
+    let kept = store
+        .change(&owner, COMPANY, &made.id, with(&[]))
+        .await
+        .unwrap();
+    assert_eq!(kept.models, ["model-b", "model-a"]);
+    let changed = store
+        .change(&owner, COMPANY, &made.id, with(&["model-c"]))
+        .await
+        .unwrap();
+    assert_eq!(changed.models, ["model-c"]);
+    let err = store
+        .change(&owner, COMPANY, &made.id, with(&["two words"]))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, Error::Invalid(_)), "{err}");
+}

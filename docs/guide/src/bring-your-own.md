@@ -16,7 +16,7 @@ AgentFellows works with the models, tools and pages you already have, so you can
 
 A provider profile names the service that runs an agent's model calls. Each agent chooses a profile and a model, so one project can use several providers, for example a local model for drafts and a hosted one for reviews.
 
-A system made with `fella init` starts with one profile, called `Local`, for the model you chose there. You can make your first agent right away and add more profiles whenever you need them.
+A system made with `fella init` starts with one profile, named after the provider you chose there. A new agent in the console starts with that provider and the model you chose, and you can change both in the agent's settings at any time. The console's Models page lists your providers, and you can add more there whenever you need them.
 
 A profile's fields:
 
@@ -25,6 +25,7 @@ A profile's fields:
 | `kind` | `anthropic`, or `compatible` for a provider with an API compatible with Anthropic's |
 | `service_url` | The Agent Workspace service that runs the agents, such as the one in `FELLA_AW_URL` |
 | `key_env` | The environment variable that holds the service's key. The key itself is never stored |
+| `models` | The models to offer in the console, the first being the one a new agent starts with. An agent may use any other model the provider has |
 | `upstream` | Which provider that service sends the model calls to, from its `aw/upstreams.toml`. Empty uses the service's default |
 
 Here is how to add a second one:

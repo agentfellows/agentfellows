@@ -9,7 +9,10 @@
 //!   what the server and the broker need.
 //! - `init NAME` makes the project and its first key, with every scope
 //!   (`*`, those to come included), and, when `FELLA_SERVICES` names one
-//!   service, the provider profile `Local` for it, and prints the key once. It refuses when a project exists. With
+//!   service, a provider profile for it, called `FELLA_PROVIDER` (default
+//!   `Local`) and offering `FELLA_MODELS`, separated by commas, the first
+//!   for a new agent, and prints the key once. It refuses when a project
+//!   exists. With
 //!   `--key-file PATH` it writes the key to that file, readable by its
 //!   owner alone, instead of printing it, and a second run with the file
 //!   in place does nothing: a step a process manager can run every start.
@@ -211,7 +214,11 @@ async fn init(name: &str, key_file: Option<&Path>) -> Result<(), String> {
     // A system with one model service starts with a profile for it, so
     // its first agent can be made at once, by `fella agents add` or in
     // the console.
-    let first = runtime::profiles::first_profile(&var("FELLA_SERVICES").unwrap_or_default());
+    let first = runtime::profiles::first_profile(
+        &var("FELLA_SERVICES").unwrap_or_default(),
+        var("FELLA_PROVIDER").as_deref(),
+        &var("FELLA_MODELS").unwrap_or_default(),
+    );
     if let Some(p) = first.clone() {
         runtime::profiles::create_in(&tx, &actor, &project.id, p)
             .await

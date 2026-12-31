@@ -45,6 +45,10 @@ pub struct Profile {
     /// the profile has `service_url` alone.
     #[serde(default)]
     pub hosts: Vec<String>,
+    /// The models to offer an agent on this profile, the first for a new
+    /// agent. An agent may name any other.
+    #[serde(default)]
+    pub models: Vec<String>,
     #[serde(
         serialize_with = "crate::time::serialize",
         skip_deserializing,
@@ -87,17 +91,18 @@ fn services(allowed: &str) -> Vec<(String, String)> {
 
 /// The profile a new project starts with, made by `fella-server init`:
 /// the one service `allowed` (`FELLA_SERVICES`) pairs with its key, so a
-/// system's first agent can be made at once. It is named `Local`, the
-/// name the quickstart's hello example looks for before it makes one.
-/// With no service, or several, which to use is the person's choice, and
+/// system's first agent can be made at once. It is called `name`, as the
+/// model's provider is, or `Local`, and offers `models`, separated by
+/// commas. With no service, or several, which to use is the person's choice, and
 /// there is none.
-pub fn first_profile(allowed: &str) -> Option<Profile> {
+pub fn first_profile(allowed: &str, name: Option<&str>, models: &str) -> Option<Profile> {
     match services(allowed).as_slice() {
         [(key_env, service_url)] => Some(Profile {
-            name: "Local".to_string(),
+            name: name.unwrap_or("Local").to_string(),
             kind: KIND_COMPATIBLE.to_string(),
             service_url: service_url.clone(),
             key_env: key_env.clone(),
+            models: models.split(',').map(str::to_string).collect(),
             ..Profile::default()
         }),
         _ => None,
@@ -118,7 +123,7 @@ pub struct Store {
     pool: Pool,
 }
 
-const COLUMNS: &str = "id::text, company_id::text, name, kind, service_url, key_env, created_at, upstream, more_hosts";
+const COLUMNS: &str = "id::text, company_id::text, name, kind, service_url, key_env, created_at, upstream, more_hosts, models";
 
 fn scan(row: &tokio_postgres::Row) -> Profile {
     let service_url: String = row.get(4);
@@ -133,6 +138,7 @@ fn scan(row: &tokio_postgres::Row) -> Profile {
         key_env: row.get(5),
         created_at: row.get(6),
         upstream: row.get(7),
+        models: row.get(9),
     }
 }
 
@@ -211,10 +217,10 @@ pub async fn create_in(
     };
     let row = tx
             .query_one(
-                "INSERT INTO provider_profiles (id, company_id, name, kind, service_url, key_env, created_by_kind, created_by_id, upstream, more_hosts)
-                 VALUES (coalesce($8::text::uuid, gen_random_uuid()), $1::text::uuid, $2, $3, $4, $5, $6, $7, $9, $10)
+                "INSERT INTO provider_profiles (id, company_id, name, kind, service_url, key_env, created_by_kind, created_by_id, upstream, more_hosts, models)
+                 VALUES (coalesce($8::text::uuid, gen_random_uuid()), $1::text::uuid, $2, $3, $4, $5, $6, $7, $9, $10, $11)
                  RETURNING id::text, company_id::text, created_at",
-                &[&company_id, &p.name, &p.kind, &p.service_url, &p.key_env, &actor.kind, &actor.id, &id, &p.upstream, &p.more_hosts()],
+                &[&company_id, &p.name, &p.kind, &p.service_url, &p.key_env, &actor.kind, &actor.id, &id, &p.upstream, &p.more_hosts(), &p.models],
             )
             .await;
     let row = match row {
@@ -239,7 +245,7 @@ pub async fn create_in(
             target_id: p.id.clone(),
             data: audit::data(&serde_json::json!({
                 "name": p.name, "kind": p.kind, "service_url": p.service_url, "key_env": p.key_env,
-                "upstream": p.upstream, "hosts": p.hosts,
+                "upstream": p.upstream, "hosts": p.hosts, "models": p.models,
             })),
         },
     )
@@ -264,6 +270,10 @@ pub async fn change_in(
             .chain(was.hosts.iter().skip(1).cloned())
             .collect();
     }
+    // Models left out are kept too, for a client that does not know them.
+    if p.models.is_empty() {
+        p.models = was.models.clone();
+    }
     check(&mut p)?;
     if was.company_id != company_id {
         return Err(Error::NotFound("provider profile".into()));
@@ -275,6 +285,7 @@ pub async fn change_in(
         ("key_env", was.key_env != p.key_env),
         ("upstream", was.upstream != p.upstream),
         ("hosts", was.hosts != p.hosts),
+        ("models", was.models != p.models),
     ]
     .into_iter()
     .filter_map(|(field, differs)| differs.then_some(field))
@@ -286,7 +297,7 @@ pub async fn change_in(
         .query_one(
             &format!(
                 "UPDATE provider_profiles
-                     SET name = $3, kind = $4, service_url = $5, key_env = $6, upstream = $7, more_hosts = $8
+                     SET name = $3, kind = $4, service_url = $5, key_env = $6, upstream = $7, more_hosts = $8, models = $9
                      WHERE id::text = $1 AND company_id::text = $2
                      RETURNING {COLUMNS}"
             ),
@@ -299,6 +310,7 @@ pub async fn change_in(
                 &p.key_env,
                 &p.upstream,
                 &p.more_hosts(),
+                &p.models,
             ],
         )
         .await;
@@ -413,8 +425,28 @@ fn check(p: &mut Profile) -> Result<(), Error> {
             "the upstream is the service's profile name: letters, digits, - and _".into(),
         ));
     }
+    let mut models: Vec<String> = Vec::new();
+    for model in p.models.iter().map(|m| m.trim()) {
+        if model.len() > 200 || model.contains([' ', ',']) {
+            return Err(Error::Invalid(format!(
+                "a model id has no spaces or commas, and at most 200 characters, not {model:?}"
+            )));
+        }
+        if !model.is_empty() && !models.iter().any(|m| m == model) {
+            models.push(model.to_string());
+        }
+    }
+    if models.len() > MOST_MODELS {
+        return Err(Error::Invalid(format!(
+            "a profile offers at most {MOST_MODELS} models"
+        )));
+    }
+    p.models = models;
     Ok(())
 }
+
+/// The most models one profile offers.
+pub const MOST_MODELS: usize = 100;
 
 /// The most sandbox hosts one profile names.
 pub const MOST_HOSTS: usize = 20;
@@ -551,14 +583,17 @@ mod tests {
 
     #[test]
     fn a_new_project_starts_with_its_one_service() {
-        let p = first_profile(" AW_LOCAL_KEY=http://127.0.0.1:7181/ ").unwrap();
+        let p = first_profile(" AW_LOCAL_KEY=http://127.0.0.1:7181/ ", None, "").unwrap();
         assert_eq!(p.name, "Local");
         assert_eq!(p.kind, KIND_COMPATIBLE);
         assert_eq!(p.service_url, "http://127.0.0.1:7181");
         assert_eq!(p.key_env, "AW_LOCAL_KEY");
         // None to choose from, or several: no profile is made.
-        assert!(first_profile("").is_none());
-        assert!(first_profile("A_KEY=http://127.0.0.1:7181,B_KEY=http://127.0.0.1:7182").is_none());
+        assert!(first_profile("", None, "").is_none());
+        let named = first_profile("A_KEY=http://127.0.0.1:7181", Some("DeepSeek"), "b,a").unwrap();
+        assert_eq!((named.name.as_str(), named.models.len()), ("DeepSeek", 2));
+        let two = "A_KEY=http://127.0.0.1:7181,B_KEY=http://127.0.0.1:7182";
+        assert!(first_profile(two, None, "").is_none());
     }
 
     #[test]

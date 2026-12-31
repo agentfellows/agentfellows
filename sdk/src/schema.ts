@@ -4522,6 +4522,8 @@ export interface components {
       upstream?: string;
       /** @description Every sandbox host its runs may go to, the first being `service_url`. Each new run goes to the one responding with the fewest of the server's runs going, and stays there. Given, it sets `service_url` to its first; left out when creating, the profile has `service_url` alone, and left out when changing, it keeps the hosts after its first. Each is listed with `key_env` in the server's `FELLA_SERVICES`. */
       hosts?: string[];
+      /** @description The models to offer an agent on this profile, the first being the one for a new agent. An agent may name any other. Left out or empty when changing, the profile keeps those it has. */
+      models?: string[];
     };
     Tier: {
       readonly tier?: number;

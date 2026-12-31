@@ -102,7 +102,7 @@ async function ada(): Promise<string> {
   // The model is reached through agent-workspace, with the key the server holds.
   const { profiles } = await orThrow(fella.GET("/v1/profiles"));
   const profile =
-    profiles.find((p) => p.name === "Local") ??
+    profiles[0] ??
     (await orThrow(
       fella.POST("/v1/profiles", {
         body: {
@@ -149,7 +149,7 @@ def ada() -> str:
 
     # The model is reached through agent-workspace, with the key the server holds.
     profiles = fella.list_profiles()["profiles"]
-    profile = next((p for p in profiles if p["name"] == "Local"), None)
+    profile = next(iter(profiles), None)
     if profile is None:
         profile = fella.create_profile(
             name="Local",

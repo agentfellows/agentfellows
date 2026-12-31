@@ -233,6 +233,7 @@ class Profile(TypedDict):
     created_at: NotRequired[str]
     upstream: NotRequired[str]
     hosts: NotRequired[list[str]]
+    models: NotRequired[list[str]]
 
 
 class Tier(TypedDict):

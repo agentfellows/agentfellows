@@ -747,6 +747,10 @@ pub struct Profile {
     /// (RFC 0062); empty when written leaves `service_url` alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hosts: Vec<String>,
+    /// The models to offer an agent, the first for a new agent; empty when
+    /// changing a profile keeps those it has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<String>,
     #[serde(default, skip_serializing)]
     pub created_at: Option<DateTime<Utc>>,
 }

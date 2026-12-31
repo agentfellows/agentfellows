@@ -70,12 +70,13 @@ export async function models(main, { signal, go }) {
   // The profile form: empty to add one, or filled in by a row's Change.
   /** @type {string | null} */
   let changing = null;
-  const profileTitle = h("h2", {}, "Add a profile");
+  const profileTitle = h("h2", {}, "Add a model provider");
   const fields = {
     name: h("input", { id: "p-name", name: "name", required: "", maxlength: "60", placeholder: "Main provider" }),
     kind: select("p-kind", "kind", KINDS, "anthropic"),
     service_url: h("input", { id: "p-url", name: "service_url", required: "", placeholder: "http://agent-workspace:8080" }),
     key_env: h("input", { id: "p-key", name: "key_env", required: "", pattern: "[A-Z_][A-Z0-9_]*", placeholder: "FELLA_AW_KEY" }),
+    models: h("input", { id: "p-models", name: "models", placeholder: "claude-sonnet-5-5, claude-opus-5-5" }),
     upstream: h("input", { id: "p-upstream", name: "upstream", pattern: "[A-Za-z0-9_\\-]{0,64}", placeholder: "deepseek" }),
   };
   const cancel = h("button", { type: "button", class: "secondary", hidden: "" }, "Cancel");
@@ -86,15 +87,16 @@ export async function models(main, { signal, go }) {
     field("p-kind", "Kind", fields.kind),
     field("p-url", "Service", fields.service_url, "The Agent Workspace service its runs go through."),
     field("p-key", "Key variable", fields.key_env, "The environment variable that holds the service's key. The key itself is never sent here."),
+    field("p-models", "Models", fields.models, "The models to offer, separated by commas. A new agent starts with the first."),
     field("p-upstream", "Upstream", fields.upstream, "The service's upstream provider to use, as named in its upstreams.toml. Empty for its default."),
-    h("div", { class: "form-foot end" }, cancel, h("button", { type: "submit" }, "Save the profile")),
+    h("div", { class: "form-foot end" }, cancel, h("button", { type: "submit" }, "Save the provider")),
   );
   /** @param {any} [p] */
   const fill = (p) => {
     changing = p ? p.id : null;
-    profileTitle.textContent = p ? `Change ${p.name}` : "Add a profile";
+    profileTitle.textContent = p ? `Change ${p.name}` : "Add a model provider";
     for (const [k, input] of Object.entries(fields)) {
-      /** @type {HTMLInputElement} */ (input).value = p ? (p[k] ?? "") : k === "kind" ? "anthropic" : "";
+      /** @type {HTMLInputElement} */ (input).value = p ? String(p[k] ?? "") : k === "kind" ? "anthropic" : "";
     }
     cancel.toggleAttribute("hidden", !p);
   };
@@ -108,6 +110,10 @@ export async function models(main, { signal, go }) {
       service_url: String(f.get("service_url")).trim(),
       key_env: String(f.get("key_env")).trim(),
       upstream: String(f.get("upstream") ?? "").trim(),
+      models: String(f.get("models") ?? "")
+        .split(",")
+        .map((m) => m.trim())
+        .filter(Boolean),
     };
     then(() => (changing ? api("PUT", `/v1/profiles/${changing}`, body) : api("POST", "/v1/profiles", body)));
   });
@@ -135,7 +141,7 @@ export async function models(main, { signal, go }) {
     { class: "fields" },
     field("t-tier", "Tier", tierFields.tier),
     field("t-model", "Model", tierFields.model, "As the provider names it."),
-    field("t-profile", "Profile", tierFields.profile_id),
+    field("t-profile", "Provider", tierFields.profile_id),
     field("t-harness", "Harness", tierFields.harness, "The program that drives the model. talk runs without a sandbox."),
     h("ul", { class: "checklist" }, h("li", {}, h("label", {}, tierFields.thinking, h("span", {}, h("b", {}, "Thinking"), h("span", { class: "help" }, "The model reasons before it answers, where it can."))))),
     h("div", { class: "form-foot end" }, h("button", { type: "submit" }, "Set the tier")),
@@ -173,7 +179,7 @@ export async function models(main, { signal, go }) {
       t ? {} : { class: "removed" },
       h("td", { class: "nowrap" }, `Tier ${n}`),
       h("td", {}, t ? h("code", {}, t.model) : h("span", { class: "quiet" }, "Not set")),
-      h("td", {}, t ? (profileName.get(t.profile_id) ?? "A removed profile") : ""),
+      h("td", {}, t ? (profileName.get(t.profile_id) ?? "A removed provider") : ""),
       h("td", {}, t ? h("code", {}, t.harness) : ""),
       h("td", {}, t ? (t.thinking ? "On" : "Off") : ""),
       h(
@@ -203,6 +209,7 @@ export async function models(main, { signal, go }) {
       "tr",
       {},
       h("td", {}, p.name),
+      h("td", {}, p.models?.length ? h("code", { title: p.models.join(", ") }, p.models[0]) : h("span", { class: "quiet" }, "None named")),
       h("td", {}, p.kind === "anthropic" ? "Anthropic" : "Compatible"),
       // Every sandbox host its runs go to (RFC 0062), the service first.
       h("td", {}, ...(p.hosts?.length ? p.hosts : [p.service_url]).map((/** @type {string} */ u) => h("code", { class: "clip", title: u }, u))),
@@ -233,7 +240,7 @@ export async function models(main, { signal, go }) {
       : h("table", {}, h("thead", {}, h("tr", {}, ...heads.map((x) => h("th", {}, x)))), h("tbody", {}, ...rows));
 
   main.replaceChildren(
-    pageHead({ title: "Models", sub: "The providers agents' runs go through, and what each compute tier runs on. An agent names a tier, or a profile and a model." }),
+    pageHead({ title: "Models", sub: "The providers agents' runs go through, and what each compute tier runs on. An agent names a tier, or a provider and a model." }),
     out,
     h(
       "div",
@@ -241,8 +248,8 @@ export async function models(main, { signal, go }) {
       h(
         "div",
         { class: "stack" },
-        panel("Compute tiers", { flush: true }, table(["Tier", "Model", "Profile", "Harness", "Thinking", ""], tierRows, "")),
-        panel("Provider profiles", { flush: true, note: String(profiles.length) }, table(["Name", "Kind", "Service", "Key variable", "Upstream", "Added", ""], profileRows, "No profiles yet. Add one to give agents a model.")),
+        panel("Compute tiers", { flush: true }, table(["Tier", "Model", "Provider", "Harness", "Thinking", ""], tierRows, "")),
+        panel("Model providers", { flush: true, note: String(profiles.length) }, table(["Name", "First model", "Kind", "Service", "Key variable", "Upstream", "Added", ""], profileRows, "No model providers yet. Add one to give agents a model.")),
       ),
       sets
         ? h(
