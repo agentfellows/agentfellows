@@ -135,6 +135,14 @@ impl Store for PgStore {
         Ok(())
     }
 
+    async fn forget_all(&self, scope: &Scope, by: Option<String>) -> Result<u64, Error> {
+        let mut client = self.pool.get().await?;
+        let tx = client.transaction().await?;
+        let gone = forget_all(&tx, scope, by).await?;
+        tx.commit().await?;
+        Ok(gone)
+    }
+
     async fn versions(&self, scope: &Scope, id: i64) -> Result<Vec<Version>, Error> {
         let mut client = self.pool.get().await?;
         let tx = client.transaction().await?;
@@ -205,6 +213,10 @@ impl Store for PgTx<'_> {
 
     async fn forget(&self, scope: &Scope, id: i64, by: Option<String>) -> Result<(), Error> {
         forget(self.tx, scope, id, by).await
+    }
+
+    async fn forget_all(&self, scope: &Scope, by: Option<String>) -> Result<u64, Error> {
+        forget_all(self.tx, scope, by).await
     }
 
     async fn versions(&self, scope: &Scope, id: i64) -> Result<Vec<Version>, Error> {
@@ -501,6 +513,25 @@ async fn forget(
     )
     .await?;
     Ok(())
+}
+
+async fn forget_all(tx: &Transaction<'_>, scope: &Scope, by: Option<String>) -> Result<u64, Error> {
+    allow(tx, std::slice::from_ref(scope)).await?;
+    let gone = tx
+        .execute(
+            "UPDATE agent_lore.records
+             SET text = NULL, norm = NULL, thread = NULL, status = 'forgotten',
+                 forgotten_at = now(), forgotten_by = $2, updated_at = now()
+             WHERE scope = $1 AND status <> 'forgotten'",
+            &[&scope.as_str(), &by],
+        )
+        .await?;
+    tx.execute(
+        "UPDATE agent_lore.versions SET text = NULL WHERE scope = $1 AND text IS NOT NULL",
+        &[&scope.as_str()],
+    )
+    .await?;
+    Ok(gone)
 }
 
 async fn versions(tx: &Transaction<'_>, scope: &Scope, id: i64) -> Result<Vec<Version>, Error> {

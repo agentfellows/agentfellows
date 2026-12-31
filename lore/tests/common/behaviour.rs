@@ -1191,3 +1191,64 @@ pub async fn finds_similar_records<S: Store>(lore: &Lore<S>) {
     assert_eq!(found[0].id, theirs.id);
     assert_eq!(found[0].uses, 0);
 }
+
+/// Forgetting a whole scope leaves no text in it, replaced records and
+/// earlier versions included, and touches no other scope.
+pub async fn forgetting_a_scope_leaves_no_text_in_it<S: Store>(lore: &Lore<S>) {
+    let (me, team) = (scope("agent:researcher"), scope("group:research"));
+    let write = |text: &str| trusted(Kind::Lesson, text);
+    let old = lore
+        .remember(&me, write("The archive is on shelf 3."))
+        .await
+        .unwrap()
+        .record;
+    lore.revise(
+        &me,
+        old.id,
+        Revision {
+            text: "The archive is on shelf 4.".to_string(),
+            trust: Trust::Trusted,
+            by: None,
+        },
+    )
+    .await
+    .unwrap();
+    // Replaced by a newer record, `old` is in no list; its text still goes.
+    let new = lore
+        .remember(
+            &me,
+            Write {
+                replaces: Some(old.id),
+                ..write("The archive moved to the cellar.")
+            },
+        )
+        .await
+        .unwrap()
+        .record;
+    let shared = lore
+        .promote(&me, new.id, &team, Some("owner"))
+        .await
+        .unwrap()
+        .record;
+
+    assert_eq!(lore.forget_all(&me, Some("owner")).await.unwrap(), 2);
+    for id in [old.id, new.id] {
+        let versions = lore.versions(&me, id).await.unwrap();
+        assert!(versions.iter().all(|v| v.text.is_none()), "{versions:?}");
+    }
+    assert!(
+        lore.recall(std::slice::from_ref(&me), "archive", 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(lore.forget_all(&me, None).await.unwrap(), 0);
+
+    // What was shared is the team's now.
+    let kept = lore
+        .get(std::slice::from_ref(&team), shared.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept.text, "The archive moved to the cellar.");
+}
