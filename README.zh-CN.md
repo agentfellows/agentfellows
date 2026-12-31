@@ -58,7 +58,7 @@ brew install agentfellows/tap/fella
 
 ## 试一试：向你的第一个智能体提问
 
-你需要一个 Anthropic 或 DeepSeek 的 API 密钥。如果要使用编程智能体，还需要正在运行的 Docker；没有 Docker 时，`fella init` 会提供不使用 Docker 的运行方式。如果想改用自己电脑上的模型，请参阅 [Another model](https://agentfellows.dev/docs/quickstart#another-model)。
+你需要一个模型提供商（例如 Anthropic）的 API 密钥。如果要使用编程智能体，还需要正在运行的 Docker；没有 Docker 时，`fella init` 会提供不使用 Docker 的运行方式。如果想改用自己电脑上的模型，请参阅 [Another model](https://agentfellows.dev/docs/quickstart#another-model)。
 
 **1. 创建系统。** `fella init` 会询问文件夹和你的 API 密钥，并把系统的设置和密钥写入该文件夹：
 

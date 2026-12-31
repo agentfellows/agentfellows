@@ -50,6 +50,7 @@ When you no longer need a system, these commands delete it together with its dat
 
 ```sh
 fella down -c DIR/fella.toml
+fella key --forget -c DIR/fella.toml
 docker compose -f DIR/compose.yaml down --volumes
 rm -r DIR
 ```

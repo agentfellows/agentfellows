@@ -19,6 +19,7 @@ AgentFellows has three programs you can run from a terminal. `fella` is the one 
 | `fella check` | Reads the system file and shows the starting order |
 | `fella update DIR` | Moves the system to the version in `DIR`, and back if it fails to start |
 | `fella invite NAME` | Invites a person to the [console](console.md) and prints the link they join with, good once within 24 hours. The system must be running |
+| `fella key` | Adds or changes your model provider's API key. `fella restart` puts it to use. `--forget` takes it out of the Keychain or keyring, before you delete a system |
 
 ### Manage skills
 

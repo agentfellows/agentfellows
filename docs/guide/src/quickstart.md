@@ -1,11 +1,11 @@
 # Quickstart
 
-In this quickstart you run an agent on your own machine and ask it a question. You bring an API key from Anthropic or DeepSeek; a [local model](#another-model) works too.
+In this quickstart you run an agent on your own machine and ask it a question. You bring an API key from a model provider, such as Anthropic; a [local model](#another-model) works too.
 
 ## What you need
 
 - [Docker](https://docs.docker.com/get-started/get-docker/), running, if you want coding agents. If you have no Docker, `fella init` offers to [run without it](#without-docker).
-- An API key from [Anthropic](https://platform.claude.com) or [DeepSeek](https://platform.deepseek.com). For a model on your own computer, see [Another model](#another-model).
+- An API key from a model provider, such as [Anthropic](https://platform.claude.com), [DeepSeek](https://platform.deepseek.com) or [another](#another-provider) whose API is compatible with Anthropic's. For a model on your own computer, see [Another model](#another-model).
 - An Apple silicon Mac, or Linux on x86-64 or arm64.
 - For the application in step 4: [Node](https://nodejs.org) 24 or later, or [uv](https://docs.astral.sh/uv/) for Python.
 
@@ -31,9 +31,22 @@ In the folder where you want your system, run:
 fella init
 ```
 
-It asks two things: which folder the system goes in, and your API key. Press Enter to take the folder it offers, `my-desk`, then paste the key. The key is written to a file only you can read, `my-desk/env/agent-workspace`, and no agent sees it. The system's agents use `claude-sonnet-5-5` with an Anthropic key, and `deepseek-flash` with one from DeepSeek.
+It asks two things: which folder the system goes in, and your API key. Press Enter to take the folder it offers, `my-desk`, then paste the key. With an Anthropic key, agents use `claude-sonnet-5-5`. For any other provider, it also asks for the provider's address and the model's name.
 
-If you have no key yet, press Enter and add it to that file later, then run `fella restart`.
+No agent sees the key. Where it is kept depends on your computer:
+
+| Computer | The key is in |
+|---|---|
+| Mac | The Keychain |
+| Linux with a desktop | The desktop's keyring, when `secret-tool` is installed (`libsecret-tools` on Debian and Ubuntu) |
+| Linux server | A file only you can read, `my-desk/env/agent-workspace` |
+
+If you have no key yet, press Enter. To add it later, or to change it, run these in `my-desk`:
+
+```sh
+fella key
+fella restart
+```
 
 ### Without Docker
 
@@ -103,7 +116,7 @@ The page makes a passkey for you, which can be your device's screen lock or a se
 - **"No such file" or "no fella.toml":** you are in another folder. Go to `my-desk` first.
 - **Another process isn't `ready`:** `fella logs PROCESS` shows why.
 - **The answer is empty:** some local models spend their whole reply thinking. `qwen2.5:7b` answers reliably.
-- **The run ends with an error:** check your API key in `env/agent-workspace`, and that your account with the provider has credit. With Ollama, check that it is running and has the model (`ollama list`).
+- **The run ends with an error:** set your API key again with `fella key`, then `fella restart`, and check that your account with the provider has credit. With Ollama, check that it is running and has the model (`ollama list`).
 
 ## Another model
 
@@ -125,9 +138,8 @@ fella init my-desk --model qwen2.5:7b
 To move a system you already have to a local model:
 
 1. In `fella.toml`, replace the address after `--upstream` with `http://127.0.0.1:11434`.
-2. In `env/agent-workspace`, set `AW_UPSTREAM_API_KEY=ollama`. Ollama ignores the key, but the setting can't be empty.
-3. In `app.env`, set `FELLA_MODEL=qwen2.5:7b`.
-4. Write the model's price, 0, to `aw/prices.toml`:
+2. In `app.env`, set `FELLA_MODEL=qwen2.5:7b`.
+3. Write the model's price, 0, to `aw/prices.toml`:
 
    ```toml
    [[model]]
@@ -139,11 +151,11 @@ To move a system you already have to a local model:
    cache_write_1h = 0
    ```
 
-5. Run `fella restart`. Agents you made before keep the model they were given, until you change it in the console.
+4. Run `fella restart`. Agents you made before keep the model they were given, until you change it in the console.
 
 ### Another provider
 
-Any provider whose API is compatible with Anthropic's Messages API works. Make the system with Enter in place of a key, then set the provider's address after `--upstream` in `fella.toml`, your key in `env/agent-workspace`, the model in `app.env` and, if budgets should count its cost, the model's price in `aw/prices.toml`.
+Any provider whose API is compatible with Anthropic's Messages API works: paste its key, then give `fella init` the provider's address and the model's name when it asks. OpenAI's and Google's own APIs work differently, and can't be used yet. If budgets should count a model's exact cost, put its price in `aw/prices.toml`; a model without one is counted at the highest price known.
 
 ## Build from source
 

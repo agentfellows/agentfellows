@@ -56,7 +56,7 @@ You can also find packages for each platform on the [releases page](https://gith
 
 ## Try it: ask your first agent a question
 
-You'll need an API key from Anthropic or DeepSeek, and Docker running if you want coding agents. If you have no Docker, `fella init` offers to run without it. To use a model on your own computer instead, see [Another model](https://agentfellows.dev/docs/quickstart#another-model).
+You'll need an API key from a model provider, such as Anthropic, and Docker running if you want coding agents. If you have no Docker, `fella init` offers to run without it. To use a model on your own computer instead, see [Another model](https://agentfellows.dev/docs/quickstart#another-model).
 
 **1. Make a system.** `fella init` asks for a folder and your API key, and writes the system's settings and keys there:
 

@@ -58,7 +58,7 @@ Pakete für jede Plattform findest du auch auf der [Release-Seite](https://githu
 
 ## Ausprobieren: Stell deinem ersten Agenten eine Frage
 
-Du brauchst einen API-Schlüssel von Anthropic oder DeepSeek und ein laufendes Docker, wenn du Coding-Agenten nutzen möchtest. Ohne Docker bietet `fella init` an, das System ohne Docker zu betreiben. Wie du stattdessen ein Modell auf deinem eigenen Rechner verwendest, zeigt [Another model](https://agentfellows.dev/docs/quickstart#another-model).
+Du brauchst einen API-Schlüssel eines Modellanbieters, zum Beispiel Anthropic, und ein laufendes Docker, wenn du Coding-Agenten nutzen möchtest. Ohne Docker bietet `fella init` an, das System ohne Docker zu betreiben. Wie du stattdessen ein Modell auf deinem eigenen Rechner verwendest, zeigt [Another model](https://agentfellows.dev/docs/quickstart#another-model).
 
 **1. Ein System anlegen.** `fella init` fragt nach einem Ordner und deinem API-Schlüssel und schreibt die Einstellungen und Schlüssel des Systems dorthin:
 
