@@ -42,7 +42,7 @@ fella down -c DIR/fella.toml
 
 ### Use another model
 
-`fella init DIR --model NAME` chooses the model that `app.env` names. If you add a model later, put its price in `aw/prices.toml` (0 for a local model) and restart.
+`fella init DIR --model NAME` chooses the model a new system uses, and [Another model](quickstart.md#another-model) shows how to change it later. If you add a model later, put its price in `aw/prices.toml` (0 for a local model) and restart.
 
 ### Remove a system
 

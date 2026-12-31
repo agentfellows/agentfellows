@@ -6,7 +6,7 @@ A coding agent such as Claude Code can write your agent app for you. The `agentf
 
 - A running system, made with `fella init` as the [quickstart](quickstart.md) shows. The app reads its `app.env`.
 - [Claude Code](https://claude.com/claude-code) 2.1.275 or later.
-- For an agent with tools, a model that uses tools well, such as Claude Sonnet. Small local models often fail to call them. The quickstart's [API provider](quickstart.md#api-provider) steps show how to set one up.
+- For an agent with tools, a model that uses tools well, such as Claude Sonnet. Small local models often fail to call them. The [quickstart](quickstart.md#2-make-a-system) sets one up with your API key.
 
 ## Install the plugin
 

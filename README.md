@@ -56,13 +56,12 @@ You can also find packages for each platform on the [releases page](https://gith
 
 ## Try it: ask your first agent a question
 
-You'll need a model, either a local model or an API key, and Docker running if you want coding agents. If you have no Docker, `fella init` offers to run without it. The steps below use a local model, which `fella init` sets up by default. If you'd rather use an API key, the [quickstart](https://agentfellows.dev/docs/quickstart) walks you through it.
+You'll need an API key from Anthropic or DeepSeek, and Docker running if you want coding agents. If you have no Docker, `fella init` offers to run without it. To use a model on your own computer instead, see [Another model](https://agentfellows.dev/docs/quickstart#another-model).
 
-**1. Make a system.** Pull the default model, then have `fella init` write a system's settings and keys to a folder:
+**1. Make a system.** `fella init` asks for a folder and your API key, and writes the system's settings and keys there:
 
 ```sh
-ollama pull qwen2.5:7b
-fella init my-desk
+fella init
 ```
 
 The folder contains:
@@ -98,7 +97,7 @@ after = ["migrate"]
 # Runs the agents, on the model at the upstream address.
 [[process]]
 name = "agent-workspace"
-run = ["aw", "serve", "--addr", "127.0.0.1:7181", "--upstream", "http://127.0.0.1:11434"]
+run = ["aw", "serve", "--addr", "127.0.0.1:7181", "--upstream", "https://api.anthropic.com"]
 ready = "http://127.0.0.1:7181/v1/health"
 
 [[process]]

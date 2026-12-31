@@ -58,13 +58,12 @@ brew install agentfellows/tap/fella
 
 ## 试一试：向你的第一个智能体提问
 
-你需要一个模型：本地模型或 API 密钥均可。如果要使用编程智能体，还需要正在运行的 Docker；没有 Docker 时，`fella init` 会提供不使用 Docker 的运行方式。以下步骤使用本地模型，这也是 `fella init` 的默认设置。如果你更想使用 API 密钥，请参阅[快速入门](https://agentfellows.dev/docs/quickstart)。
+你需要一个 Anthropic 或 DeepSeek 的 API 密钥。如果要使用编程智能体，还需要正在运行的 Docker；没有 Docker 时，`fella init` 会提供不使用 Docker 的运行方式。如果想改用自己电脑上的模型，请参阅 [Another model](https://agentfellows.dev/docs/quickstart#another-model)。
 
-**1. 创建系统。** 拉取默认模型，然后让 `fella init` 把系统的设置和密钥写入一个文件夹：
+**1. 创建系统。** `fella init` 会询问文件夹和你的 API 密钥，并把系统的设置和密钥写入该文件夹：
 
 ```sh
-ollama pull qwen2.5:7b
-fella init my-desk
+fella init
 ```
 
 该文件夹包含：
@@ -100,7 +99,7 @@ after = ["migrate"]
 # Runs the agents, on the model at the upstream address.
 [[process]]
 name = "agent-workspace"
-run = ["aw", "serve", "--addr", "127.0.0.1:7181", "--upstream", "http://127.0.0.1:11434"]
+run = ["aw", "serve", "--addr", "127.0.0.1:7181", "--upstream", "https://api.anthropic.com"]
 ready = "http://127.0.0.1:7181/v1/health"
 
 [[process]]

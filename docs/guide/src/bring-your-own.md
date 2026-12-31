@@ -4,7 +4,7 @@ AgentFellows works with the models, tools and pages you already have, so you can
 
 | Part | How to bring it |
 |---|---|
-| Model | A local model through Ollama, or any provider with an API compatible with Anthropic's. The [quickstart](quickstart.md#2-make-a-system) shows how |
+| Model | Any provider with an API compatible with Anthropic's, or a local model through Ollama. The [quickstart](quickstart.md#another-model) shows how |
 | Harness | Set `harness` in the [agent's settings](agents.md#choose-a-harness) |
 | Tools | A [webhook](tools.md#add-a-webhook-tool) in your application, or an MCP server |
 | Skills | Folders with a `SKILL.md`, in the project's [skill library](skills.md#save-it-to-the-library) |
