@@ -12,6 +12,7 @@ mod config;
 mod connectors;
 mod docker;
 mod init;
+mod keystore;
 mod launchd;
 mod logs;
 mod model;
@@ -54,6 +55,8 @@ commands:
   invite NAME
              invite a person to the console: prints the link they join with,
              good once within 24 hours; the system must be running
+  key        add or change your model provider's API key; --forget takes it out of
+             the Keychain or keyring, before you delete a system
   connectors draft a connector from a service's API description, or answer like
              the service on this machine; and the project's own connectors:
              add, update, list, show; see fella connectors help
@@ -113,6 +116,7 @@ struct Options {
     /// The system file, when `-c` or `FELLA_CONFIG` names one.
     config: Option<PathBuf>,
     foreground: bool,
+    forget: bool,
     json: bool,
     follow: bool,
     lines: usize,
@@ -123,6 +127,7 @@ fn options(args: &[String]) -> Result<Options, String> {
     let mut o = Options {
         config: std::env::var_os("FELLA_CONFIG").map(PathBuf::from),
         foreground: false,
+        forget: false,
         json: false,
         follow: true,
         lines: 40,
@@ -135,6 +140,7 @@ fn options(args: &[String]) -> Result<Options, String> {
                 o.config = Some(it.next().ok_or("--config needs a file")?.into());
             }
             "--foreground" => o.foreground = true,
+            "--forget" => o.forget = true,
             "--json" => o.json = true,
             "--no-follow" => o.follow = false,
             "-n" => {
@@ -266,6 +272,8 @@ fn run(args: &[String]) -> Result<(), String> {
                     Ok(())
                 }
                 "supervise" => supervise_here(config),
+                "key" if o.forget => model::forget_key(&config),
+                "key" => model::change_key(&config),
                 "invite" => {
                     let name = o.process.ok_or("usage: fella invite NAME [-c FILE]")?;
                     invite(&config, &name)

@@ -99,23 +99,54 @@ fn the_system_file_can_be_named_before_the_command() {
     assert!(!ok);
 }
 
-/// Runs `fella init` in a terminal of its own, made by Python's `pty`, as
-/// the standard library has none, and types `answers`, each once its
-/// question's `›` shows.
-#[test]
-fn init_asks_a_person_for_a_folder_and_a_key_and_no_more() {
-    let root = Scratch::new("asks");
-    // A Docker that answers, so nothing is asked about it.
-    let docker = root.0.join("bin/docker");
-    std::fs::write(&docker, "#!/bin/sh\nexit 0\n").unwrap();
+/// Programs that stand in for Docker and for the system's store of keys, on a
+/// Mac and on Linux, so no test touches the person's own. A key is kept in the
+/// file `store/SERVICE`.
+fn stand_ins(root: &Path) {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let store = root.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    let store = store.display();
+    let security = format!(
+        r#"#!/bin/sh
+case $1 in
+default-keychain) exit 0 ;;
+-i) eval "set -- $(cat)"; printf %s "$8" >"{store}/$4" ;;
+find-generic-password) cat "{store}/$3" ;;
+delete-generic-password) rm "{store}/$3" ;;
+esac
+"#
+    );
+    let secret_tool = format!(
+        r#"#!/bin/sh
+case $1 in
+store) cat >"{store}/$5" ;;
+lookup) [ ! -f "{store}/$3" ] || cat "{store}/$3" ;;
+clear) rm "{store}/$3" ;;
+esac
+"#
+    );
+    for (name, text) in [
+        ("docker", "#!/bin/sh\n"),
+        ("security", &security),
+        ("secret-tool", &secret_tool),
+    ] {
+        let at = root.join("bin").join(name);
+        std::fs::write(&at, text).unwrap();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+/// Runs `fella` in a terminal of its own, made by Python's `pty`, as the
+/// standard library has none, and types `answers`, each once a question's
+/// `›` shows. Whether it went well, and all it said.
+fn typing(root: &Path, at: &Path, args: &[&str], answers: &[&str]) -> (bool, String) {
     let typist = r#"
-import os, pty, sys
-answers = sys.argv[2].split("|")
+import os, pty, sys, time
+answers = sys.argv[1].split("|")
 pid, fd = pty.fork()
 if pid == 0:
-    os.execv(sys.argv[1], ["fella", "init"])
+    os.execv(sys.argv[2], sys.argv[2:])
 said = asked = b""
 while True:
     try:
@@ -128,7 +159,7 @@ while True:
     asked += new
     if "›".encode() in asked and answers:
         asked = b""
-        import time; time.sleep(0.5)
+        time.sleep(0.5)
         os.write(fd, answers.pop(0).encode() + b"\n")
 os.write(1, said)
 sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
@@ -137,26 +168,95 @@ sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
         .args([
             "-c",
             typist,
+            &answers.join("|"),
             env!("CARGO_BIN_EXE_fella"),
-            "desk|sk-ant-secret1",
         ])
-        .current_dir(&root.0)
+        .args(args)
+        .current_dir(at)
         .env_remove("FELLA_CONFIG")
-        .env("FELLA_HOME", root.0.join("home"))
+        .env("FELLA_HOME", root.join("home"))
         .env(
             "PATH",
-            format!("{}:/usr/bin:/bin", root.0.join("bin").display()),
+            format!("{}:/usr/bin:/bin", root.join("bin").display()),
         )
         .output()
         .unwrap();
-    let said = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{said}");
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    (out.status.success(), said)
+}
+
+/// The one key in the stand-in store.
+fn kept(root: &Path) -> String {
+    let mut files = std::fs::read_dir(root.join("store")).unwrap();
+    std::fs::read_to_string(files.next().unwrap().unwrap().path()).unwrap()
+}
+
+#[test]
+fn init_asks_a_person_for_a_folder_and_a_key_and_no_more() {
+    let root = Scratch::new("asks");
+    stand_ins(&root.0);
+    let (ok, said) = typing(&root.0, &root.0, &["init"], &["desk", "sk-ant-secret1"]);
+    assert!(ok, "{said}");
     assert_eq!(said.matches('◆').count(), 2, "{said}");
     assert!(!said.contains("sk-ant-secret1"), "the key shows: {said}");
-    let env = std::fs::read_to_string(root.0.join("desk/env/agent-workspace")).unwrap();
+    assert_eq!(kept(&root.0), "sk-ant-secret1");
+    let desk = root.0.join("desk");
+    for file in ["env/agent-workspace", "fella.toml", "app.env"] {
+        let text = std::fs::read_to_string(desk.join(file)).unwrap();
+        assert!(!text.contains("sk-ant-secret1"), "{file}");
+    }
+
+    // `fella key` changes it, and takes it away.
+    let (ok, said) = typing(&root.0, &desk, &["key"], &["sk-ant-secret2"]);
+    assert!(ok && !said.contains("sk-ant-secret2"), "{said}");
+    assert_eq!(kept(&root.0), "sk-ant-secret2");
+    let (ok, said) = fella(&root.0, &desk, &["key", "--forget"]);
+    assert!(ok, "{said}");
+    let left = std::fs::read_dir(root.0.join("store")).unwrap().count();
+    assert_eq!(left, 0);
+}
+
+#[test]
+fn a_key_from_any_other_provider_goes_to_the_address_given() {
+    let root = Scratch::new("other");
+    stand_ins(&root.0);
+    let answers = [
+        "desk",
+        "key-of-another",
+        "https://api.example.com/v1/",
+        "model-x",
+    ];
+    let (ok, said) = typing(&root.0, &root.0, &["init"], &answers);
+    assert!(ok, "{said}");
+    let system = std::fs::read_to_string(root.0.join("desk/fella.toml")).unwrap();
     assert!(
-        env.contains("AW_UPSTREAM_API_KEY=sk-ant-secret1\n"),
-        "{env}"
+        system.contains(r#""--upstream", "https://api.example.com/v1""#),
+        "{system}"
+    );
+    let app = std::fs::read_to_string(root.0.join("desk/app.env")).unwrap();
+    assert!(app.contains("FELLA_MODEL=model-x\n"), "{app}");
+}
+
+#[test]
+fn a_process_is_given_its_key_from_the_store() {
+    let root = Scratch::new("given");
+    stand_ins(&root.0);
+    std::fs::write(root.0.join("store/fella-demo"), "sk-kept").unwrap();
+    std::fs::write(
+        root.0.join("fella.toml"),
+        r#"name = "demo"
+[[process]]
+name = "says"
+run = ["sh", "-c", "echo key=$KEY missing=$NONE; kill -TERM $PPID"]
+secrets = { KEY = "fella-demo", NONE = "fella-none" }
+"#,
+    )
+    .unwrap();
+    fella(&root.0, &root.0, &["supervise"]);
+    let log = std::fs::read_to_string(root.0.join("home/logs/demo/says.log")).unwrap();
+    assert!(
+        log.contains("key=sk-kept missing=put-your-api-key-here"),
+        "{log}"
     );
 }
 
@@ -175,10 +275,10 @@ print) exit 1 ;;
 bootstrap) echo "fella: $HOME/Documents/desk/fella.toml: Operation not permitted (os error 1)" >>"$FELLA_HOME/logs/desk/fella.log" ;;
 esac
 "#;
-    for (name, text) in [("docker", "#!/bin/sh\n"), ("launchctl", launchctl)] {
-        std::fs::write(bin.join(name), text).unwrap();
-        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    stand_ins(&root.0);
+    std::fs::write(bin.join("launchctl"), launchctl).unwrap();
+    let runs = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(bin.join("launchctl"), runs).unwrap();
     std::fs::create_dir_all(root.0.join("Documents")).unwrap();
     std::fs::create_dir_all(root.0.join("home")).unwrap();
     let run = |args: &[&str]| {

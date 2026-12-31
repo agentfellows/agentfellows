@@ -53,7 +53,7 @@ run = ["ollama", "serve"]
 optional = true
 ```
 
-`run` is a list, and no shell reads it. A leading `~` means your home folder. Relative paths are read from the file's own folder, which is also each process's working folder unless `dir` says otherwise. Each process gets fella's environment, then the `env_files` (`NAME=value` lines), then the file's `env`, then its own `env_files` and `env`. Putting a key in the `env_files` of just the processes that need it keeps it away from the others.
+`run` is a list, and no shell reads it. A leading `~` means your home folder. Relative paths are read from the file's own folder, which is also each process's working folder unless `dir` says otherwise. Each process gets fella's environment, then the `env_files` (`NAME=value` lines), then the file's `env`, then its own `env_files` and `env`. Putting a key in the `env_files` of just the processes that need it keeps it away from the others. `secrets = { NAME = "SERVICE" }` gives a process a variable from the Mac's Keychain or the desktop's keyring instead, where the value is under that service with the variable's name as its account.
 
 Per process: `ready_timeout` (seconds, default 60: a process that isn't ready by then is stopped and counts as a failure) and `stop_timeout` (seconds, default 10, before KILL).
 
@@ -66,6 +66,7 @@ fella down           stop; stays stopped until fella up
 fella restart
 fella status         each process's state; --json for the status file
 fella logs PROCESS   follow a process's log; fella's own without a process; -n LINES, --no-follow
+fella key            add or change your model provider's API key; --forget removes it from the Keychain or keyring
 fella check          read the system file and show the starting order
 fella update DIR     move the running system to the version in DIR, and back if it fails
 fella invite NAME    invite a person to the console: prints the link they join with

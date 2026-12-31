@@ -73,13 +73,17 @@ pub fn check(config: &Config) -> Result<(), String> {
     if config.processes.iter().any(|p| p.args.contains(&ollama)) {
         println!("  {}", ollama_says(&model(config)));
     }
-    let no_key = |p: &crate::config::Process| p.env.iter().any(|(_, v)| v == NO_KEY);
+    let no_key = |p: &crate::config::Process| {
+        p.env.iter().any(|(_, v)| v == NO_KEY)
+            || p.secrets
+                .iter()
+                .any(|(name, service)| crate::keystore::read(service, name).is_none())
+    };
     if config.processes.iter().any(no_key) {
         println!(
-            "  {} Your API key is missing, and agents need it to answer. Put it in\n    {}  as AW_UPSTREAM_API_KEY, then run  {}",
+            "  {} Your API key is missing, and agents need it to answer. Add it with  {}",
             note(),
-            typed(&config.path.with_file_name("env").join("agent-workspace")),
-            command(config, "restart")
+            command(config, "key")
         );
     }
     Ok(())

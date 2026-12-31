@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use crate::ask;
 use crate::docker::{self, Database};
+use crate::keystore;
 use crate::model::{self, Model};
 use crate::paint::{self, BOLD, GREY, RESET};
 
@@ -74,7 +75,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     // Checked before the other questions, so nobody answers them in vain.
     system_name(&dir)?;
-    let model = model::choose(named_model)?;
+    let mut model = model::choose(named_model)?;
     let programs = Programs {
         database: if local {
             docker::local()?
@@ -93,7 +94,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
         postgres: free_port(5439)?,
         aw: free_port(7181)?,
     };
-    write(&dir, &model, &programs, &ports)?;
+    // Last, so nothing is left in the store by a system that was not made.
+    model.kept = keep_key(&dir, &model)?;
+    if let Err(e) = write(&dir, &model, &programs, &ports) {
+        if let Some(service) = &model.kept {
+            keystore::forget(service, model::KEY);
+        }
+        return Err(e);
+    }
     // As it was typed, so the lines can be copied when fella is not on
     // PATH; a path to it is made whole, as the first line changes folder.
     let mut fella = std::env::args().next().unwrap_or("fella".into());
@@ -118,6 +126,26 @@ pub fn run(args: &[String]) -> Result<(), String> {
     };
     print!("{}", welcome.text(paint::on()));
     Ok(())
+}
+
+/// Puts a provider's key in the system's own store, under a name of this
+/// system's, and answers that name. Nothing when there is no store, or it
+/// refuses, as a Mac's does over SSH: the key then goes in a file.
+fn keep_key(dir: &Path, model: &Model) -> Result<Option<String>, String> {
+    if model.is_local() || !ask::in_terminal() || !keystore::available() {
+        return Ok(None);
+    }
+    let service = format!("fella-{}-{}", system_name(dir)?, &secret()?[..6]);
+    if model.key != model::NO_KEY
+        && let Err(why) = keystore::save(&service, model::KEY, &model.key)
+    {
+        println!(
+            "  {} {why}. It is in a file only you can read.",
+            paint::note()
+        );
+        return Ok(None);
+    }
+    Ok(Some(service))
 }
 
 /// Asks where the system goes. With no terminal to ask in, such as a
@@ -273,7 +301,8 @@ impl Welcome<'_> {
             format!("Needs Ollama running, with the model: ollama pull {model}.")
         } else if self.model.key == model::NO_KEY {
             format!(
-                "Your API key for {model} is still missing: put it in the file\n  env/agent-workspace in that folder, as AW_UPSTREAM_API_KEY."
+                "Your provider's API key is still missing: add it with  {} key  in that folder.",
+                self.fella
             )
         } else {
             format!("Agents use {model}, with your API key.")
@@ -354,10 +383,14 @@ FELLA_APP_ROLE={APP_ROLE}"
         ("broker", database.clone()),
         (
             "agent-workspace",
-            format!(
-                "AW_API_KEY={aw_key}\n# The key to the model's provider.\nAW_UPSTREAM_API_KEY={}",
-                model.key
-            ),
+            match model.kept {
+                Some(_) => format!("AW_API_KEY={aw_key}"),
+                None => format!(
+                    "AW_API_KEY={aw_key}\n# The key to the model's provider.\n{}={}",
+                    model::KEY,
+                    model.key
+                ),
+            },
         ),
         (
             "server",
@@ -438,12 +471,12 @@ volumes:
     // Last, so a folder with a system file is a whole system.
     plain(
         &dir.join("fella.toml"),
-        &processes(name, &at.to_string(), &model.url, programs, ports),
+        &processes(name, &at.to_string(), model, programs, ports),
     )
 }
 
 /// The system file.
-fn processes(name: &str, at: &str, upstream: &str, programs: &Programs, ports: &Ports) -> String {
+fn processes(name: &str, at: &str, model: &Model, programs: &Programs, ports: &Ports) -> String {
     let (server_bin, broker_bin, aw_bin) = (
         programs.server.display(),
         programs.broker.display(),
@@ -454,6 +487,16 @@ fn processes(name: &str, at: &str, upstream: &str, programs: &Programs, ports: &
         postgres,
         aw,
     } = ports;
+    let upstream = &model.url;
+    // `fella` reads the key as it starts the process, from the service named.
+    let kept = match &model.kept {
+        Some(service) => format!(
+            "# Your provider's API key is in {}. `fella key` changes it.\nsecrets = {{ {} = \"{service}\" }}\n",
+            keystore::name(),
+            model::KEY
+        ),
+        None => String::new(),
+    };
     let database = match &programs.database {
         Database::Docker => in_docker(*postgres),
         Database::Local(bin) => on_this_machine(bin, *postgres),
@@ -507,7 +550,7 @@ ready = "unix://{at}/broker/broker.sock"
 name = "agent-workspace"
 run = ["{aw_bin}", "serve", "--addr", "127.0.0.1:{aw}", "--upstream", "{upstream}"]
 env_files = ["env/agent-workspace"]
-after = ["postgres"]
+{kept}after = ["postgres"]
 ready = "http://127.0.0.1:{aw}/v1/health"
 
 [[process]]
@@ -679,6 +722,7 @@ mod tests {
             name: "claude-sonnet-5-5".into(),
             url: "https://api.anthropic.com".into(),
             key: key.into(),
+            kept: None,
         }
     }
 
@@ -723,9 +767,9 @@ mod tests {
         };
         let without = text(&hosted(model::NO_KEY));
         assert!(!without.contains("ollama"), "{without}");
-        assert!(without.contains("AW_UPSTREAM_API_KEY"), "{without}");
+        assert!(without.contains("fella key"), "{without}");
         let with = text(&hosted("sk-secret"));
-        assert!(!with.contains("AW_UPSTREAM_API_KEY"), "{with}");
+        assert!(!with.contains("still missing"), "{with}");
         assert!(!with.contains("sk-secret"), "{with}");
     }
 
@@ -739,6 +783,25 @@ mod tests {
         assert!(system.contains(r#""--upstream", "https://api.anthropic.com""#));
         assert!(!system.contains("sk-secret") && !read("app.env").contains("sk-secret"));
         assert!(!dir.join("aw/prices.toml").exists(), "it is not free");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_key_in_the_systems_store_is_in_no_file() {
+        let dir = folder("kept");
+        let model = Model {
+            kept: Some("fella-kept-a1b2c3".into()),
+            ..hosted("sk-secret")
+        };
+        write(&dir, &model, &programs(), &PORTS).unwrap();
+        for file in ["env/agent-workspace", "fella.toml", "app.env"] {
+            let text = fs::read_to_string(dir.join(file)).unwrap();
+            assert!(!text.contains("sk-secret"), "{file}: {text}");
+        }
+        let config = crate::config::load(&dir.join("fella.toml")).unwrap();
+        let secrets: Vec<_> = config.processes.iter().flat_map(|p| &p.secrets).collect();
+        let kept = (model::KEY.to_string(), "fella-kept-a1b2c3".to_string());
+        assert_eq!(secrets, [&kept]);
         fs::remove_dir_all(dir).unwrap();
     }
 

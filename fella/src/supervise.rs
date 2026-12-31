@@ -23,6 +23,8 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
 
 use crate::config::{Config, Process};
+use crate::keystore;
+use crate::model::NO_KEY;
 use crate::places;
 use crate::status::{self, PartStatus, State, Status};
 
@@ -207,6 +209,13 @@ impl Supervisor {
         slot.timed_out = false;
         let run = slot.run;
         let process = slot.process.clone();
+        // One that is missing does not keep the system from starting: a
+        // person may add their key later, and `fella up` says it is missing.
+        let secrets = process.secrets.iter().map(|(name, service)| {
+            let kept = keystore::read(service, name);
+            (name, kept.unwrap_or(NO_KEY.to_string()))
+        });
+        let secrets: Vec<(&String, String)> = secrets.collect();
         let log = OpenOptions::new().create(true).append(true).open(&log_path);
         let spawned = log
             .map_err(|e| format!("log {}: {e}", log_path.display()))
@@ -221,6 +230,7 @@ impl Supervisor {
                     .args(&process.args)
                     .current_dir(&process.dir)
                     .envs(process.env.iter().map(|(k, v)| (k, v)))
+                    .envs(secrets)
                     .stdin(Stdio::null())
                     .stdout(log)
                     .stderr(err)

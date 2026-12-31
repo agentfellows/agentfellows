@@ -77,6 +77,10 @@ struct FileProcess {
     env_files: Vec<String>,
     #[serde(default)]
     env: HashMap<String, String>,
+    /// Variables read from the system's own store as the process starts: the
+    /// name of each, and the service its value is kept under.
+    #[serde(default)]
+    secrets: HashMap<String, String>,
     #[serde(default)]
     after: Vec<String>,
     #[serde(default)]
@@ -146,6 +150,9 @@ pub struct Process {
     /// then its `env`, then the process's own env files and `env`, later ones
     /// winning.
     pub env: Vec<(String, String)>,
+    /// Variables whose values are in the system's own store (`keystore`),
+    /// each with the service it is under. Read only as the process starts.
+    pub secrets: Vec<(String, String)>,
     pub after: Vec<String>,
     pub ready: Option<Ready>,
     pub ready_timeout: Duration,
@@ -249,6 +256,7 @@ fn parse(text: &str, path: &Path, base: &Path, home: &Path) -> Result<Config, St
                 None => base.to_path_buf(),
             },
             env,
+            secrets: sorted(&p.secrets, &|s: &str| s.to_string()),
             after: p.after.clone(),
             ready,
             ready_timeout: Duration::from_secs(p.ready_timeout),
