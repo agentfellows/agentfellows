@@ -6,11 +6,12 @@ Every change worth knowing about to the server, its API, `fella` and the SDK, ne
 
 ### Added
 
-- **`fella key` adds or changes your model provider's API key,** so no file has to be edited. `--forget` removes it before you delete a system.
+- **`fella key` adds or changes your model provider's API key,** `--forget` removes it before you delete a system.
 
 ### Changed
 
-- **Your API key is kept in the Mac's Keychain,** or in the desktop's keyring on Linux, for systems made from now on. Where there is neither, as on a server, it is in a file only you can read, as before. In `fella.toml`, a process's `secrets` names the variables it is given from there.
+- **Setup is one guided flow:** the installer goes on to `fella init`, which asks for a folder and your API key, tries the key with your provider, starts the system and opens the console in your browser. It also offers to put `fella` on your `PATH`. `fella init --no-start` only makes the system, as before, and without a terminal nothing is asked or started.
+- **Your API key is never in a file:** it is in the Mac's Keychain or the desktop's keyring on Linux. Where there is neither, as on a server, set `AW_UPSTREAM_API_KEY` where you start `fella`. `fella key` moves the key of a system made before out of its file. In `fella.toml`, a process's `secrets` names the variables it is given this way.
 - **`fella init` takes any provider with an Anthropic-compatible API:** for a key that is not Anthropic's, it asks for the provider's address and the model. It also says what the key is for and where it is kept.
 
 ## 0.6.2

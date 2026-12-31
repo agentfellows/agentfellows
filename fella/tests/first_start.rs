@@ -130,6 +130,11 @@ esac
         ("docker", "#!/bin/sh\n"),
         ("security", &security),
         ("secret-tool", &secret_tool),
+        // The provider, which takes any key but one.
+        (
+            "curl",
+            "#!/bin/sh\nif grep -q 'x-api-key: wrong'; then printf '{\"error\":{\"message\":\"invalid x-api-key\"}}\\n401'; else printf '{}\\n200'; fi\n",
+        ),
     ] {
         let at = root.join("bin").join(name);
         std::fs::write(&at, text).unwrap();
@@ -191,11 +196,39 @@ fn kept(root: &Path) -> String {
     std::fs::read_to_string(files.next().unwrap().unwrap().path()).unwrap()
 }
 
+/// The questions, without starting the system: `scripts/test-first-start.sh`
+/// does that, with the real programs.
+const INIT: &[&str] = &["init", "--no-start"];
+
+#[test]
+fn a_wrong_key_or_a_folder_in_use_is_asked_again() {
+    let root = Scratch::new("again");
+    stand_ins(&root.0);
+    std::fs::create_dir_all(root.0.join("used")).unwrap();
+    std::fs::write(root.0.join("used/fella.toml"), "").unwrap();
+    let answers = [
+        "used",
+        "Not A Name",
+        "desk",
+        "wrong",
+        "https://api.example.com",
+        "model-x",
+        "sk-ant-right",
+    ];
+    let (ok, said) = typing(&root.0, &root.0, INIT, &answers);
+    assert!(ok, "{said}");
+    assert!(
+        said.contains("did not accept this key: invalid x-api-key"),
+        "{said}"
+    );
+    assert_eq!(kept(&root.0), "sk-ant-right");
+}
+
 #[test]
 fn init_asks_a_person_for_a_folder_and_a_key_and_no_more() {
     let root = Scratch::new("asks");
     stand_ins(&root.0);
-    let (ok, said) = typing(&root.0, &root.0, &["init"], &["desk", "sk-ant-secret1"]);
+    let (ok, said) = typing(&root.0, &root.0, INIT, &["desk", "sk-ant-secret1"]);
     assert!(ok, "{said}");
     assert_eq!(said.matches('◆').count(), 2, "{said}");
     assert!(!said.contains("sk-ant-secret1"), "the key shows: {said}");
@@ -226,7 +259,7 @@ fn a_key_from_any_other_provider_goes_to_the_address_given() {
         "https://api.example.com/v1/",
         "model-x",
     ];
-    let (ok, said) = typing(&root.0, &root.0, &["init"], &answers);
+    let (ok, said) = typing(&root.0, &root.0, INIT, &answers);
     assert!(ok, "{said}");
     let system = std::fs::read_to_string(root.0.join("desk/fella.toml")).unwrap();
     assert!(
@@ -235,6 +268,34 @@ fn a_key_from_any_other_provider_goes_to_the_address_given() {
     );
     let app = std::fs::read_to_string(root.0.join("desk/app.env")).unwrap();
     assert!(app.contains("FELLA_MODEL=model-x\n"), "{app}");
+}
+
+#[test]
+fn a_key_in_an_older_systems_file_is_moved_to_the_store() {
+    let root = Scratch::new("older");
+    stand_ins(&root.0);
+    fella(&root.0, &root.0, &["init", "desk"]);
+    // As 0.6.2 wrote it: the key in the file, and nothing in the system file.
+    let (system, keys) = (
+        root.0.join("desk/fella.toml"),
+        root.0.join("desk/env/agent-workspace"),
+    );
+    let text = std::fs::read_to_string(&system).unwrap();
+    let old: Vec<&str> = text.lines().filter(|l| !l.starts_with("secrets")).collect();
+    std::fs::write(&system, old.join("\n") + "\n").unwrap();
+    let text = std::fs::read_to_string(&keys).unwrap();
+    std::fs::write(&keys, format!("{text}AW_UPSTREAM_API_KEY=sk-old\n")).unwrap();
+
+    let (ok, said) = typing(&root.0, &root.0.join("desk"), &["key"], &["sk-new"]);
+    assert!(ok, "{said}");
+    assert_eq!(kept(&root.0), "sk-new");
+    let left = std::fs::read_to_string(&keys).unwrap();
+    assert!(
+        left.contains("AW_API_KEY=") && !left.contains("UPSTREAM"),
+        "{left}"
+    );
+    let (ok, said) = fella(&root.0, &root.0.join("desk"), &["check"]);
+    assert!(ok, "{said}");
 }
 
 #[test]

@@ -40,9 +40,10 @@ const HELP: &str = "fella: run an agent system's processes on one machine
 usage: fella <command> [options]
 
 commands:
-  init [DIR] make a new AgentFellows system: asks for the folder and your API key;
-             --model MODEL for another model, such as Ollama's qwen2.5:7b,
-             --local to run without Docker, --aw PATH
+  init [DIR] make a new AgentFellows system: asks for its folder and your API key,
+             starts it and opens the console; --model MODEL for another model,
+             such as Ollama's qwen2.5:7b, --local to run without Docker,
+             --no-start to make it only, --foreground, --aw PATH
   up         start the system now and at every login (macOS); --foreground to run here
   down       stop the system; it stays stopped until `fella up`
   restart    down, then up
@@ -184,7 +185,19 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("fella {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        "init" => init::run(rest),
+        "init" => match init::run(rest)? {
+            Some(made) => {
+                let mut config = config::load(&made.file)?;
+                // launchd starts the system apart from this, and reads the store.
+                if let Some(key) = &made.key
+                    && made.foreground
+                {
+                    config.give(model::KEY, key);
+                }
+                first_start(&config, made.foreground)
+            }
+            None => Ok(()),
+        },
         "agents" => agents::run(rest),
         "connectors" => connectors::run(rest),
         "skills" => skills::run(rest),
@@ -220,7 +233,7 @@ fn run(args: &[String]) -> Result<(), String> {
                     can_start_at_login()?;
                     begin::check(&config)?;
                     down(&config)?;
-                    start(&config)
+                    start(&config, begin::next_steps)
                 }
                 "status" => show_status(&config, o.json),
                 "logs" => {
@@ -289,6 +302,32 @@ fn run(args: &[String]) -> Result<(), String> {
 /// server. Those settings hold the console's address, so the link printed
 /// is the one the person can open.
 fn invite(config: &Config, name: &str) -> Result<(), String> {
+    let status = invite_command(config, name)?
+        .status()
+        .map_err(|e| format!("fella-server: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("fella-server invite ended with {status}"))
+    }
+}
+
+/// The same, answering the link alone.
+fn invite_link(config: &Config, name: &str) -> Result<String, String> {
+    let out = begin::output(invite_command(config, name)?, Duration::from_secs(60))
+        .map_err(|e| format!("fella-server: {e}"))?;
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .find(|l| l.starts_with("http") && l.contains("/join#"))
+        .map(str::to_string)
+        .ok_or_else(|| {
+            let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            format!("no invite was made: {why}")
+        })
+}
+
+fn invite_command(config: &Config, name: &str) -> Result<std::process::Command, String> {
     let server = config
         .processes
         .iter()
@@ -301,17 +340,35 @@ fn invite(config: &Config, name: &str) -> Result<(), String> {
                 && p.args.first().is_some_and(|a| a == "serve")
         })
         .ok_or("no process runs fella-server serve in this system")?;
-    let status = std::process::Command::new(&server.program)
+    let mut command = std::process::Command::new(&server.program);
+    command
         .args(["invite", name])
         .current_dir(&server.dir)
-        .envs(server.env.iter().map(|(k, v)| (k, v)))
-        .status()
-        .map_err(|e| format!("{}: {e}", server.program))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("fella-server invite ended with {status}"))
+        .envs(server.env.iter().map(|(k, v)| (k, v)));
+    Ok(command)
+}
+
+/// The end of a first setup, after `fella init`'s questions: the new system
+/// started, and its console open.
+fn first_start(config: &Config, foreground: bool) -> Result<(), String> {
+    if foreground {
+        return up_here(config, welcome);
     }
+    begin::check(config)?;
+    start(config, welcome)
+}
+
+/// What a person sees once their first system is up.
+fn welcome(config: &Config, at_login: bool) {
+    ask::step(4, "Console");
+    let name = begin::person();
+    match invite_link(config, &name) {
+        Ok(link) => begin::open_console(&name, &link),
+        // The system is up all the same, and what follows says how to
+        // invite a person.
+        Err(why) => println!("  {} {why}", paint::note()),
+    }
+    begin::next_steps(config, at_login);
 }
 
 fn supervise_here(config: Config) -> Result<(), String> {
@@ -368,7 +425,7 @@ fn can_start_at_login() -> Result<(), String> {
 
 fn up(config: &Config, foreground: bool) -> Result<(), String> {
     if foreground {
-        return up_here(config);
+        return up_here(config, begin::next_steps);
     }
     can_start_at_login()?;
     let running = current(config)?;
@@ -390,7 +447,7 @@ fn up(config: &Config, foreground: bool) -> Result<(), String> {
         }
         if !needed().any(|p| matches!(p.state, State::Failed | State::Exited)) {
             println!("{} is already starting:\n", config.name);
-            return finish(config, 0);
+            return finish(config, 0, begin::next_steps);
         }
     }
     println!("Starting {}\n", config.name);
@@ -400,15 +457,18 @@ fn up(config: &Config, foreground: bool) -> Result<(), String> {
     if running.is_some() || launchd::loaded(&config.name) {
         down(config)?;
     }
-    start(config)
+    start(config, begin::next_steps)
 }
 
+/// What is said once a system is up, and whether it starts at login too.
+type Said = fn(&Config, bool);
+
 /// Starts the system now and at every login, and waits until it is up.
-fn start(config: &Config) -> Result<(), String> {
+fn start(config: &Config, then: Said) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let began = status::now();
     launchd::install(config, &exe)?;
-    let done = finish(config, began);
+    let done = finish(config, began, then);
     // Refused its folder, the supervisor would be started again and again,
     // for nothing.
     if done.is_err() && begin::refused(config, began) {
@@ -417,9 +477,9 @@ fn start(config: &Config) -> Result<(), String> {
     done
 }
 
-fn finish(config: &Config, began: u64) -> Result<(), String> {
+fn finish(config: &Config, began: u64, then: Said) -> Result<(), String> {
     begin::wait_until_up(config, began, patience(config)).map_err(|e| format!("{e}\n"))?;
-    begin::next_steps(config, true);
+    then(config, true);
     Ok(())
 }
 
@@ -438,7 +498,7 @@ fn patience(config: &Config) -> Duration {
 
 /// Runs the system in this terminal. A person sees each process come up; a
 /// service manager, which gives no terminal, gets the supervisor's log.
-fn up_here(config: &Config) -> Result<(), String> {
+fn up_here(config: &Config, then: Said) -> Result<(), String> {
     if !std::io::stdout().is_terminal() {
         return supervise_here(config.clone());
     }
@@ -449,7 +509,7 @@ fn up_here(config: &Config) -> Result<(), String> {
     let shown = config.clone();
     std::thread::spawn(move || {
         match begin::wait_until_up(&shown, began, patience(&shown)) {
-            Ok(()) => begin::next_steps(&shown, false),
+            Ok(()) => then(&shown, false),
             Err(e) => eprintln!("\nfella: {e}\n\nCtrl-C stops the rest."),
         }
         supervise::QUIET.store(false, Ordering::Relaxed);

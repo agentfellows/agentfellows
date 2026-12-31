@@ -16,16 +16,22 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 # Short, as the broker's socket needs a short path.
 work=$(mktemp -d /tmp/first.XXXXXX)
 pid=
+provider=
 clean() {
+	[ -z "$provider" ] || kill "$provider" 2>/dev/null || true
 	[ -z "$pid" ] || { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; } || true
-	[ ! -f "$work/my-desk/compose.yaml" ] ||
-		docker compose -f "$work/my-desk/compose.yaml" down -v >/dev/null 2>&1 || true
+	for desk in my-desk second; do
+		[ ! -f "$work/$desk/compose.yaml" ] ||
+			docker compose -f "$work/$desk/compose.yaml" down -v >/dev/null 2>&1 || true
+	done
 	rm -rf "$work"
 }
 trap clean EXIT
 fail() {
 	echo "FAILED: $*" >&2
-	[ ! -f "$work/up.log" ] || cat "$work/up.log" >&2
+	for log in up.log setup.log; do
+		[ ! -f "$work/$log" ] || cat "$work/$log" >&2
+	done
 	exit 1
 }
 
@@ -51,11 +57,14 @@ printf '#!/bin/sh\nexit 1\n' >no-docker/docker
 chmod +x no-docker/docker
 cat >in-terminal.py <<'P'
 """Runs a command in a terminal of its own, as a person would."""
-import os, pty, signal, sys
+import os, pty, signal, sys, time
 pid, fd = pty.fork()
 if pid == 0:
     os.execvp(sys.argv[1], sys.argv[1:])
 signal.signal(signal.SIGTERM, lambda *_: os.write(fd, b"\x03"))
+# Typed one by one, each when a question's mark shows.
+answers = [a for a in os.environ.get("ANSWERS", "").split("|") if a]
+asked = b""
 while True:
     try:
         said = os.read(fd, 65536)
@@ -64,6 +73,11 @@ while True:
     if not said:
         break
     os.write(1, said)
+    asked += said
+    if answers and "›".encode() in asked:
+        asked = b""
+        time.sleep(0.5)
+        os.write(fd, answers.pop(0).encode() + b"\n")
 sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
 P
 cd my-desk
@@ -102,4 +116,53 @@ kill "$pid"
 wait "$pid" || fail "it ended badly"
 pid=
 if curl -fs "$url/v1/health" >/dev/null 2>&1; then fail "the server still answers"; fi
+
+echo "7. a person at a terminal goes from init to the console in one go"
+cd "$work"
+# Stand-ins for the provider, and for what would open a window or reach the
+# person's own keys.
+cat >provider.py <<'P'
+import http.server
+class Provider(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers["content-length"]))
+        ok = self.headers.get("x-api-key") == "a-key"
+        self.send_response(200 if ok else 401)
+        self.end_headers()
+    def log_message(self, *_):
+        pass
+server = http.server.HTTPServer(("127.0.0.1", 0), Provider)
+print(server.server_port, flush=True)
+server.serve_forever()
+P
+python3 provider.py >port &
+provider=$!
+for program in open xdg-open; do
+	printf '#!/bin/sh\necho "$1" >"%s/opened"\n' "$work" >"bin/$program"
+	chmod +x "bin/$program"
+done
+for program in security secret-tool; do
+	printf '#!/bin/sh\necho no keys here >&2\nexit 1\n' >"bin/$program"
+	chmod +x "bin/$program"
+done
+touch setup.log
+until [ -s port ]; do sleep 1; done
+unset SSH_CONNECTION
+DISPLAY=:0 ANSWERS="second|a-key|http://127.0.0.1:$(cat port)|a-model" \
+	python3 in-terminal.py fella init --foreground $local >setup.log 2>&1 &
+pid=$!
+tries=0
+until grep -q "Ctrl-C stops it\." setup.log; do
+	tries=$((tries + 1))
+	[ $tries -lt 300 ] || fail "not up after five minutes"
+	kill -0 "$pid" 2>/dev/null || fail "init ended"
+	sleep 1
+done
+grep -q "It works" setup.log || fail "the key was not tried"
+grep -q "/join#" opened || fail "the console was not opened"
+! grep -q "a-key" setup.log || fail "the key shows"
+! grep -rqs "a-key" second home || fail "the key is in a file"
+kill "$pid"
+wait "$pid" || fail "it ended badly"
+pid=
 echo "all well"

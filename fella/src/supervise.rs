@@ -212,7 +212,7 @@ impl Supervisor {
         // One that is missing does not keep the system from starting: a
         // person may add their key later, and `fella up` says it is missing.
         let secrets = process.secrets.iter().map(|(name, service)| {
-            let kept = keystore::read(service, name);
+            let kept = keystore::find(service, name);
             (name, kept.unwrap_or(NO_KEY.to_string()))
         });
         let secrets: Vec<(&String, String)> = secrets.collect();
