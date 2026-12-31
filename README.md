@@ -56,7 +56,7 @@ You can also find packages for each platform on the [releases page](https://gith
 
 ## Try it: ask your first agent a question
 
-You'll need Docker running and a model, either a local model or an API key. The steps below use a local model, which `fella init` sets up by default. If you'd rather use an API key, the [quickstart](https://agentfellows.dev/docs/quickstart) walks you through it.
+You'll need a model, either a local model or an API key, and Docker running if you want coding agents. If you have no Docker, `fella init` offers to run without it. The steps below use a local model, which `fella init` sets up by default. If you'd rather use an API key, the [quickstart](https://agentfellows.dev/docs/quickstart) walks you through it.
 
 **1. Make a system.** Pull the default model, then have `fella init` write a system's settings and keys to a folder:
 
@@ -72,7 +72,7 @@ The folder contains:
 | `fella.toml` | The system: each process, the order it starts in and how `fella` knows it's ready. |
 | `app.env` | What your application needs: the server's address, `FELLA_URL`, and the file with its key, `FELLA_KEY_FILE`. |
 | `env/` | Each process's settings and passwords. |
-| `compose.yaml` | The database, run in Docker. |
+| `compose.yaml` | The database, run in Docker. A system without Docker doesn't have this file. |
 
 Here is `fella.toml`, shortened. `fella init` writes each program's full path.
 

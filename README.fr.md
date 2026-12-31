@@ -58,7 +58,7 @@ Vous trouverez aussi des paquets pour chaque plateforme sur la [page des version
 
 ## Essayez : posez une question à votre premier agent
 
-Il vous faut Docker en cours d'exécution et un modèle, soit local, soit accessible avec une clé d'API. Les étapes ci-dessous utilisent un modèle local, que `fella init` configure par défaut. Si vous préférez utiliser une clé d'API, le [guide de démarrage rapide](https://agentfellows.dev/docs/quickstart) vous accompagne.
+Il vous faut un modèle, soit local, soit accessible avec une clé d'API, et Docker en cours d'exécution si vous voulez des agents de code. Sans Docker, `fella init` vous propose de vous en passer. Les étapes ci-dessous utilisent un modèle local, que `fella init` configure par défaut. Si vous préférez utiliser une clé d'API, le [guide de démarrage rapide](https://agentfellows.dev/docs/quickstart) vous accompagne.
 
 **1. Créez un système.** Téléchargez le modèle par défaut, puis laissez `fella init` écrire les réglages et les clés d'un système dans un dossier :
 
@@ -74,7 +74,7 @@ Le dossier contient :
 | `fella.toml` | Le système : chaque processus, son ordre de démarrage et la façon dont `fella` sait qu'il est prêt. |
 | `app.env` | Ce dont votre application a besoin : l'adresse du serveur, `FELLA_URL`, et le fichier qui contient sa clé, `FELLA_KEY_FILE`. |
 | `env/` | Les réglages et les mots de passe de chaque processus. |
-| `compose.yaml` | La base de données, qui tourne dans Docker. |
+| `compose.yaml` | La base de données, qui tourne dans Docker. Un système sans Docker n'a pas ce fichier. |
 
 Voici `fella.toml`, en version abrégée. `fella init` y écrit le chemin complet de chaque programme.
 

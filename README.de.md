@@ -58,7 +58,7 @@ Pakete für jede Plattform findest du auch auf der [Release-Seite](https://githu
 
 ## Ausprobieren: Stell deinem ersten Agenten eine Frage
 
-Du brauchst ein laufendes Docker und ein Modell, entweder ein lokales Modell oder einen API-Schlüssel. Die folgenden Schritte verwenden ein lokales Modell, das `fella init` standardmäßig einrichtet. Wenn du lieber einen API-Schlüssel verwendest, führt dich der [Quickstart](https://agentfellows.dev/docs/quickstart) durch die Schritte.
+Du brauchst ein Modell, entweder ein lokales Modell oder einen API-Schlüssel, und ein laufendes Docker, wenn du Coding-Agenten nutzen möchtest. Ohne Docker bietet `fella init` an, das System ohne Docker zu betreiben. Die folgenden Schritte verwenden ein lokales Modell, das `fella init` standardmäßig einrichtet. Wenn du lieber einen API-Schlüssel verwendest, führt dich der [Quickstart](https://agentfellows.dev/docs/quickstart) durch die Schritte.
 
 **1. Ein System anlegen.** Lade das Standardmodell herunter und lass `fella init` die Einstellungen und Schlüssel eines Systems in einen Ordner schreiben:
 
@@ -74,7 +74,7 @@ Der Ordner enthält:
 | `fella.toml` | Das System: jeder Prozess, die Startreihenfolge und woran `fella` erkennt, dass er bereit ist. |
 | `app.env` | Was deine Anwendung braucht: die Adresse des Servers, `FELLA_URL`, und die Datei mit ihrem Schlüssel, `FELLA_KEY_FILE`. |
 | `env/` | Die Einstellungen und Passwörter jedes Prozesses. |
-| `compose.yaml` | Die Datenbank, die in Docker läuft. |
+| `compose.yaml` | Die Datenbank, die in Docker läuft. Ein System ohne Docker hat diese Datei nicht. |
 
 Hier ist `fella.toml` in gekürzter Form. `fella init` schreibt den vollständigen Pfad jedes Programms hinein.
 

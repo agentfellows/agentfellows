@@ -73,7 +73,7 @@ case ":$PATH:" in
 esac
 
 echo
-echo "Next, with Docker running:"
+echo "Next:"
 echo "  fella init my-desk    # makes the folder my-desk here"
 echo "  cd my-desk"
 if [ "$(uname -s)" = Darwin ]; then
