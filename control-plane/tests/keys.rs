@@ -324,7 +324,6 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
         "DELETE FROM agent_runtime.invites",
         "DELETE FROM agent_runtime.members",
         "DELETE FROM agent_runtime.grades",
-        "DELETE FROM agent_runtime.agent_revisions",
         "UPDATE agent_runtime.agent_revisions SET settings = '{}'",
         "UPDATE agent_runtime.provider_profiles SET company_id = gen_random_uuid()",
     ] {
@@ -335,6 +334,11 @@ async fn the_server_role_cannot_rewrite_history_or_delete_keys() {
             "{sql}: {err}"
         );
     }
+    // An agent's revisions go when it is deleted for good (RFC 0076), and
+    // are otherwise never changed, as refused above.
+    app.batch_execute("DELETE FROM agent_runtime.agent_revisions")
+        .await
+        .expect("the server role deletes an agent's settings");
     // What it may do, it can.
     let tx = app.transaction().await.unwrap();
     keys::create_key(
@@ -653,6 +657,7 @@ const RELEASED: &[&str] = &[
     "f193a1b421b5cb11643ef764de0d2e74f91deb37d5614b30f1f13ea2c15bd9ba",
     "c64f0e48ad294cea73cf3754835b9ed05008bd5da28a00ab0c39cbfbf37bef50",
     "be6592732c461270e15346d64b88ea1a2e3ae72df3b511abbb73ab1b1afbf55b",
+    "8722d59e09e38f845cf8a78cc0025876f31be32e10a9c9b66f660b5a2d2dc270",
 ];
 
 #[test]

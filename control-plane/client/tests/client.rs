@@ -589,6 +589,11 @@ async fn every_method_reads_its_answer() {
         .await
         .unwrap();
     assert_eq!(paused.status, MemberStatus::Paused);
+    let refused = fella.delete_member(&ada.id, "Ada").await.unwrap_err();
+    assert!(
+        matches!(&refused, Error::Api { status: 403, .. }),
+        "a person's to do, never a key's: {refused:?}"
+    );
     let held = fella
         .request_run(&NewRun::new(&ada.id, "Write another."))
         .await

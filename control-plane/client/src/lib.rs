@@ -93,6 +93,7 @@ pub const OPERATIONS: &[&str] = &[
     "addMember",
     "moveMember",
     "setMemberStatus",
+    "deleteMember",
     "listTools",
     "addTool",
     "replaceTool",
@@ -1270,6 +1271,18 @@ impl Client {
         let body = json!({ "status": status, "reason": reason });
         self.with_body(Method::PUT, &format!("/v1/members/{id}/status"), &body)
             .await
+    }
+
+    /// Deletes a retired agent and its history for good (RFC 0076). Nothing
+    /// brings it back, so the server takes it only from an admin's fresh
+    /// session ([`Client::with_key`]), never from an API key, and only with
+    /// the agent's name given again.
+    pub async fn delete_member(&self, id: &str, name: &str) -> Result<(), Error> {
+        self.send_empty(
+            self.request(Method::DELETE, &format!("/v1/members/{id}"))
+                .query(&[("name", name)]),
+        )
+        .await
     }
 
     // Agents and what they are checked against.

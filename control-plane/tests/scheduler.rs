@@ -460,3 +460,31 @@ async fn work_and_asks_are_listed_and_repeats_set() {
     b.scheduler.remove_repeat("a1", "daily").await.unwrap();
     assert_eq!(b.scheduler.next_repeat("a1", "daily").await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn an_agent_is_forgotten_once_its_work_has_ended() {
+    let b = bench(places(8, None)).await;
+    b.ask(ask("a1", "chat:1", "a private matter")).await;
+    b.ask(ask("a2", "chat:1", "another's")).await;
+    b.until("both start", |p| p.started().len() == 2).await;
+    let forget = async |agent: &str| {
+        let mut conn = b.pool.get().await.unwrap();
+        let tx = conn.transaction().await.unwrap();
+        let gone = the_intake().forget(&tx, agent).await.unwrap();
+        tx.commit().await.unwrap();
+        gone
+    };
+    assert!(!forget("a1").await, "its work is going");
+    assert_eq!(b.scheduler.asks("a1", "", 10).await.unwrap().len(), 1);
+
+    b.probe.release("chat:1");
+    let deadline = Instant::now() + PATIENCE;
+    while !forget("a1").await {
+        assert!(Instant::now() < deadline, "never forgotten");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(b.scheduler.asks("a1", "", 10).await.unwrap().is_empty());
+    assert!(b.scheduler.work("a1", 10).await.unwrap().is_empty());
+    assert!(b.scheduler.lanes("a1").await.unwrap().is_empty());
+    assert_eq!(b.scheduler.asks("a2", "", 10).await.unwrap().len(), 1);
+}

@@ -84,8 +84,9 @@ use routes::notices::{
     set_notice_settings,
 };
 use routes::org::{
-    add_member, create_grade, create_group, create_role, list_grades, list_groups, list_members,
-    list_roles, move_member, replace_grade, replace_group, replace_role, set_member_status,
+    add_member, create_grade, create_group, create_role, delete_member, list_grades, list_groups,
+    list_members, list_roles, move_member, replace_grade, replace_group, replace_role,
+    set_member_status,
 };
 use routes::people::{
     end_session, finish_adding_passkey, finish_registration, finish_sign_in, get_me, invite_person,
@@ -365,7 +366,7 @@ pub fn router(api: Api) -> Router {
         .route("/v1/groups", get(list_groups).post(create_group))
         .route("/v1/groups/{id}", put(replace_group))
         .route("/v1/members", get(list_members).post(add_member))
-        .route("/v1/members/{id}", put(move_member))
+        .route("/v1/members/{id}", put(move_member).delete(delete_member))
         .route("/v1/members/{id}/status", put(set_member_status))
         .route("/v1/tools", get(list_tools).post(add_tool))
         .route("/v1/tools/{name}", put(replace_tool).delete(remove_tool))

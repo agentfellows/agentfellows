@@ -171,6 +171,15 @@ pub struct KnowledgeMove {
     pub to: String,
 }
 
+/// An agent's own folder to remove for good, `Agents/<its name>`, for an
+/// agent deleted for good (RFC 0076): the broker removes no other.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct KnowledgeRemove {
+    pub project_id: String,
+    pub place: String,
+    pub folder: String,
+}
+
 /// The most bytes of a file added to a knowledge folder whole, such as an
 /// upload (RFC 0022) or a file a person adds (RFC 0023).
 pub const FILE_BYTES: usize = 20 << 20;
@@ -452,6 +461,19 @@ impl Client {
     pub async fn knowledge_move(&self, k: &KnowledgeMove) -> Result<KnownFile, String> {
         let req = self.http.post(format!("{BASE}/v1/knowledge/move")).json(k);
         self.call::<Result<KnownFile, String>>(req).await?
+    }
+
+    /// Removes an agent's own folder of a knowledge folder with everything
+    /// in it, earlier copies included. A folder not there is removed
+    /// already, so asking again finishes a removal cut short.
+    pub async fn knowledge_remove(&self, k: &KnowledgeRemove) -> Result<(), String> {
+        let req = self
+            .http
+            .post(format!("{BASE}/v1/knowledge/remove"))
+            // A bucket removes its files one by one.
+            .timeout(Duration::from_secs(300))
+            .json(k);
+        self.call::<Result<(), String>>(req).await?
     }
 
     /// Whether a files place can be reached: its top folder listed once,

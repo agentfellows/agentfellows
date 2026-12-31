@@ -1,5 +1,5 @@
 // The agents: the list, and one agent with its settings, its runs and its
-// revisions, paused, resumed or given a task from here.
+// revisions, paused, resumed, retired, deleted or given a task from here.
 
 import { ApiError, access, api, fresh } from "./api.js";
 import { HARNESS_SUBAGENTS, agentLink, ago, badge, dollars, failure, h, icon, names, pageHead, panel, quiet, when } from "./dom.js";
@@ -169,7 +169,7 @@ export async function newAgent(main, { go }) {
 export async function agents(main, { signal }) {
   const head = pageHead({
     title: "Agents",
-    sub: "The agents of this project. Open one to give it a task, change its settings, or pause it.",
+    sub: "The agents of this project. Open one to give it a task, change its settings, pause it or retire it.",
     actions: access.can("org:write") ? [h("a", { class: "button primary", href: "/agents/new" }, icon("plus"), "New agent")] : [],
   });
   main.replaceChildren(head, quiet("Loading…"));
@@ -177,7 +177,15 @@ export async function agents(main, { signal }) {
     api("GET", "/v1/members", undefined, signal),
     api("GET", "/v1/runs?status=running&limit=100", undefined, signal).catch(() => ({ runs: [] })),
   ]);
-  const list = members.filter((/** @type {any} */ m) => m.kind === "agent");
+  const all = members.filter((/** @type {any} */ m) => m.kind === "agent");
+  const retired = new URLSearchParams(location.search).get("show") === "retired";
+  const list = all.filter((/** @type {any} */ m) => (m.status === "retired") === retired);
+  const tabs = h(
+    "nav",
+    { class: "tabs", "aria-label": "Which agents" },
+    h("a", { href: "/agents", ...(retired ? {} : { "aria-current": "page" }) }, "Current"),
+    h("a", { href: "/agents?show=retired", ...(retired ? { "aria-current": "page" } : {}) }, "Retired"),
+  );
   /** @type {Map<string, number>} */
   const running = new Map();
   for (const r of going.runs) {
@@ -199,8 +207,18 @@ export async function agents(main, { signal }) {
     h(
       "section",
       { class: "panel flush" },
+      // Nothing retired, nothing to choose between.
+      retired || list.length < all.length ? h("div", { class: "panel-head" }, tabs) : null,
       list.length === 0
-        ? h("p", { class: "empty" }, "No agents yet. Make one with New agent, or from your application through the API.")
+        ? h(
+            "p",
+            { class: "empty" },
+            retired
+              ? "No retired agents."
+              : all.length > 0
+                ? "Every agent is retired. Bring one back from the Retired list, or make one with New agent."
+                : "No agents yet. Make one with New agent, or from your application through the API.",
+          )
         : h(
             "table",
             {},
@@ -230,6 +248,87 @@ export async function agents(main, { signal }) {
  */
 function fact(term, value) {
   return value ? h("div", {}, h("dt", {}, term), h("dd", {}, value)) : null;
+}
+
+/**
+ * The names of the members who answer to `id`. The server refuses to
+ * retire someone others answer to.
+ * @param {string} id
+ * @returns {Promise<string[]>}
+ */
+async function answeringTo(id) {
+  const { members } = await api("GET", "/v1/members");
+  return members
+    .filter((/** @type {any} */ m) => m.manager_id === id && m.status !== "retired")
+    .map((/** @type {any} */ m) => m.name);
+}
+
+/**
+ * What can be done with a retired agent: bring it back or, for an admin,
+ * delete it for good, once its name is typed (RFC 0076).
+ * @param {any} m the member
+ * @param {(path: string) => void} go
+ */
+function retiredPanel(m, go) {
+  const back = h("button", { type: "button" }, "Bring back");
+  const out = h("div");
+  back.addEventListener("click", async () => {
+    back.setAttribute("disabled", "");
+    out.replaceChildren();
+    try {
+      await fresh(() => api("PUT", `/v1/members/${m.id}/status`, { status: "active", reason: "brought back from the console" }));
+      go(`/agents/${m.id}`);
+    } catch (e) {
+      back.removeAttribute("disabled");
+      out.replaceChildren(failure(e));
+    }
+  });
+
+  const name = /** @type {HTMLInputElement} */ (h("input", { id: "delete-name", name: "name", required: "", autocomplete: "off", spellcheck: "false" }));
+  const remove = h("button", { type: "submit", class: "danger", disabled: "" }, "Delete forever");
+  name.addEventListener("input", () => remove.toggleAttribute("disabled", name.value !== m.name));
+  const problems = h("div");
+  const form = h(
+    "form",
+    { class: "fields" },
+    h(
+      "p",
+      {},
+      "This cannot be undone. Its settings, memory, notes, own files, conversations, canvases and schedules are erased, with everything its runs were asked and answered.",
+    ),
+    h(
+      "p",
+      { class: "help" },
+      "What it spent still counts in budgets and insights. The audit log keeps its entries, which include each version of its settings. What it wrote in shared files, shared memory and rooms stays there.",
+    ),
+    problems,
+    field("delete-name", `Type ${m.name} to delete it`, name),
+    h("div", { class: "decide" }, remove),
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (name.value !== m.name) return;
+    remove.setAttribute("disabled", "");
+    problems.replaceChildren();
+    try {
+      await fresh(() => api("DELETE", `/v1/members/${m.id}?name=${encodeURIComponent(name.value)}`));
+      go("/agents");
+    } catch (err) {
+      remove.removeAttribute("disabled");
+      problems.replaceChildren(failure(err));
+    }
+  });
+
+  return [
+    panel(
+      "Retired",
+      {},
+      h("p", {}, "It starts no runs. Its settings, its memory and its history are kept, and it can be brought back as it was."),
+      out,
+      access.can("org:write") ? h("div", { class: "decide" }, back) : null,
+    ),
+    access.admin() ? panel("Delete forever", {}, form) : null,
+  ];
 }
 
 /**
@@ -273,6 +372,37 @@ export async function agent(main, { signal, go, params }) {
       go(`/agents/${id}`);
     } catch (e) {
       toggle.removeAttribute("disabled");
+      out.replaceChildren(failure(e));
+    }
+  });
+
+  // Retiring also stops the runs going now. Its page then offers to bring
+  // it back or delete it.
+  const retire = h("button", { type: "button", class: "secondary" }, "Retire");
+  retire.addEventListener("click", async () => {
+    out.replaceChildren();
+    retire.setAttribute("disabled", "");
+    try {
+      const answering = await answeringTo(id);
+      if (answering.length > 0) {
+        out.replaceChildren(
+          h(
+            "p",
+            { class: "failure", role: "alert" },
+            `${answering.join(", ")} ${answering.length === 1 ? "answers" : "answer"} to ${m.name}. Give them someone else to answer to first, with the API's PUT /v1/members/{id}, then retire ${m.name}.`,
+          ),
+        );
+        retire.removeAttribute("disabled");
+        return;
+      }
+      if (!confirm(`Retire ${m.name}? Its work stops now, runs under way included, and it starts no more. Its settings and its history are kept, and you can bring it back.`)) {
+        retire.removeAttribute("disabled");
+        return;
+      }
+      await fresh(() => api("PUT", `/v1/members/${id}/status`, { status: "retired", reason: "retired from the console" }));
+      go(`/agents/${id}`);
+    } catch (e) {
+      retire.removeAttribute("disabled");
       out.replaceChildren(failure(e));
     }
   });
@@ -374,7 +504,7 @@ export async function agent(main, { signal, go, params }) {
       title: m.name,
       back: ["/agents", "Agents"],
       sub: h("span", { class: "head-facts" }, status(m.status, going), s.model ? h("code", {}, s.model) : null),
-      actions: m.status === "retired" || !access.can("org:write") ? [] : [toggle],
+      actions: m.status === "retired" || !access.can("org:write") ? [] : [toggle, retire],
     }),
     out,
     h(
@@ -383,6 +513,7 @@ export async function agent(main, { signal, go, params }) {
       h(
         "div",
         { class: "stack" },
+        ...(m.status === "retired" ? retiredPanel(m, go) : []),
         m.status === "active" && !a.unset && access.can("runs:start") ? panel("Give it a task", {}, start) : null,
         panel("Its runs", { flush: true, action: h("a", { class: "panel-link", href: "/runs" }, "All runs") }, runTable(recent.runs, who)),
       ),

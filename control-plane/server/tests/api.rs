@@ -288,7 +288,7 @@ async fn every_operation_in_the_description_answers() {
             );
         }
     }
-    assert_eq!(operations, 256);
+    assert_eq!(operations, 257);
     let served: Value = http()
         .get(format!("{addr}/v1/openapi.json"))
         .send()
@@ -24055,4 +24055,398 @@ async fn old_canvases_are_pruned_and_are_gone_after() {
     assert_eq!(status, StatusCode::OK, "{said}");
     backdate(3, 4000).await;
     assert_eq!(app(&pool).await.unwrap(), 0);
+}
+
+/// Every row of the server's tables that holds `word`, in any case, as
+/// `schema.table: row`. For a test that something is nowhere any more.
+async fn rows_with(db: &str, word: &str) -> Vec<String> {
+    let c = connect(db).await;
+    let tables = c
+        .query(
+            "SELECT format('%I.%I', schemaname, tablename) FROM pg_tables
+             WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1",
+            &[],
+        )
+        .await
+        .unwrap();
+    assert!(tables.len() > 60, "every product's tables");
+    let mut found = Vec::new();
+    for t in tables {
+        let table: String = t.get(0);
+        let rows = c
+            .query(
+                &format!(
+                    "SELECT t::text FROM {table} t WHERE t::text ILIKE '%' || $1::text || '%'"
+                ),
+                &[&word],
+            )
+            .await
+            .unwrap();
+        found.extend(
+            rows.iter()
+                .map(|r| format!("{table}: {}", r.get::<_, String>(0))),
+        );
+    }
+    found
+}
+
+/// RFC 0076: a retired agent is deleted for good by an admin who names it.
+/// One word, said in everything an agent keeps, is afterwards in no table
+/// but the audit chain and in no file of its own; the money it spent still
+/// counts.
+#[tokio::test]
+async fn a_retired_agent_is_deleted_with_all_it_was_told() {
+    use reqwest::Method;
+    const WORD: &str = "heliotrope";
+    let fake = common::Fake::start().await;
+    let st = start_with_broker("http://127.0.0.1:9/").await;
+    let (addr, key) = (st.addr.as_str(), st.key.as_str());
+    let session = signed_in_person(addr, key, "Rosa").await;
+    let send = |method: Method, path: &str, auth: &str, body: Option<Value>| {
+        let mut r = http()
+            .request(method, format!("{addr}{path}"))
+            .bearer_auth(auth);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        async move {
+            let r = r.send().await.unwrap();
+            let status = r.status();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let db = connect(&st.url).await;
+
+    // The project's files: one of the project's own, and the agent's.
+    let folder = st.socket.parent().unwrap().join("user/Files");
+    std::fs::create_dir_all(folder.join("company")).unwrap();
+    std::fs::write(folder.join("company/plans.md"), "# Plans").unwrap();
+    let folder = std::fs::canonicalize(&folder).unwrap();
+    let project = project_id_of(addr, key).await;
+    {
+        let pool = pool(&st.url).unwrap();
+        let mut conn = pool.get().await.unwrap();
+        let tx = conn.transaction().await.unwrap();
+        let program = runtime::mcp::Program {
+            command: vec!["fella-fs".into()],
+            env: Vec::new(),
+            read: Vec::new(),
+            change: vec![folder.to_string_lossy().into()],
+            network: false,
+        };
+        let owner = Actor::owner();
+        runtime::mcp::add_program(&tx, &owner, &project, "kb", "Files", "documents", &program)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let place = Some(json!({ "place": "kb" }));
+    let (status, _) = send(Method::PUT, "/v1/knowledge", &session, place).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // An agent that is told the word in every way there is.
+    let secret = send(Method::POST, "/v1/webhook-secret", key, None).await.1;
+    let (app, _) = drafting_app(secret["secret"].as_str().unwrap().to_string()).await;
+    for tool in [
+        json!({ "name": "posts.draft", "kind": "webhook", "url": app }),
+        json!({ "name": "posts.send", "kind": "webhook", "url": app, "needs_approval": true }),
+        json!({ "name": "note_save", "kind": "library" }),
+    ] {
+        let (status, why) = send(Method::POST, "/v1/tools", key, Some(tool)).await;
+        assert_eq!(status, StatusCode::CREATED, "{why}");
+    }
+    let agent = agent_on(addr, key, &fake, 5.0).await;
+    revise_agent(addr, key, &agent, |s| {
+        s["instructions"] = json!(format!("Speak of the {WORD}."));
+        s["tools"] = json!(["posts.draft", "posts.send", "note_save"]);
+        s["canvas"] = json!("on");
+        s["warm"] = json!(5);
+    })
+    .await;
+    let of = |rest: &str| format!("/v1/agents/{agent}/{rest}");
+    let (status, why) = send(
+        Method::POST,
+        &of("memory"),
+        key,
+        Some(
+            json!({ "kind": "lesson", "text": format!("The {WORD} is in flower."),
+                     "trust": "trusted" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{why}");
+    let (status, why) = send(
+        Method::PUT,
+        &of("core-notes"),
+        &session,
+        Some(json!({ "text": format!("Water the {WORD}.") })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+    let upload = http()
+        .post(format!("{addr}{}?name={WORD}.txt", of("uploads")))
+        .bearer_auth(key)
+        .header("content-type", "text/plain")
+        .body("a file")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(upload.status(), StatusCode::CREATED);
+    for (path, body) in [
+        (
+            "schedules/daily",
+            json!({ "agent_id": agent, "cron": "0 9 * * *", "task": format!("The {WORD} report.") }),
+        ),
+        (
+            "timers/later",
+            json!({ "agent_id": agent, "at": "2099-01-01T00:00:00Z", "task": format!("Prune the {WORD}.") }),
+        ),
+    ] {
+        let (status, why) = send(Method::PUT, &format!("/v1/{path}"), key, Some(body)).await;
+        assert!(status.is_success(), "{path}: {status} {why}");
+    }
+    for (scope, id) in [
+        ("project", ""),
+        ("member", agent.as_str()),
+        ("label", "story:42"),
+    ] {
+        let budget = json!({ "scope": scope, "scope_id": id, "period": "month", "limit_usd": 50 });
+        let (status, why) = send(Method::PUT, "/v1/budgets", key, Some(budget)).await;
+        assert!(status.is_success(), "{scope}: {why}");
+    }
+
+    // One run done, in a conversation, its sandbox kept warm; and one that
+    // calls tools, shows a canvas and has a call waiting for a person.
+    let task = format!("Describe the {WORD}.");
+    let labels = ["story:42".to_string(), format!("thread:{WORD}")];
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let done = ask_labelled(addr, key, &agent, &task, &labels).await;
+    let done = wait_run(addr, key, &done, |r| r["status"] == "ended").await;
+    assert_eq!(done["outcome"], "done", "{done}");
+    wait_warm(addr, key, |l| l.len() == 1).await;
+    let wake = json!({ "agent_id": agent, "task": format!("Smell the {WORD}.") });
+    let (status, why) = send(Method::POST, "/v1/wakes", key, Some(wake)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{why}");
+    for _ in 0..200 {
+        let runs = get_json(addr, key, "/v1/runs?status=ended").await;
+        if runs["runs"].as_array().unwrap().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let going = ask_run(addr, key, &agent, &format!("Prune the {WORD}; hang on.")).await;
+    let gateway = Gateway::of(addr, key, &fake, &going).await;
+    let said = json!({ "text": format!("The {WORD} opens today.") });
+    for tool in ["posts.draft", "posts.send"] {
+        let answered = gateway.call(tool, &said).await;
+        assert_ne!(answered["isError"], true, "{tool}: {answered}");
+    }
+    let note = json!({ "name": "plants", "text": format!("# Plants\n- a {WORD}\n") });
+    let noted = gateway.call("note_save", &note).await;
+    assert_ne!(noted["isError"], true, "{noted}");
+    let shown = gateway.show(&one_text(WORD)).await;
+    assert_ne!(shown["isError"], true, "{shown}");
+    let (_, room) = send(
+        Method::POST,
+        "/v1/rooms",
+        &session,
+        Some(json!({ "title": "Garden", "agents": [agent] })),
+    )
+    .await;
+    let own = folder.join("Agents/Ben");
+    assert!(own.join("Memory/plants.md").is_file());
+    let held = rows_with(&st.url, WORD).await;
+    for table in [
+        "runs",
+        "tool_calls",
+        "proposals",
+        "canvases",
+        "agent_revisions",
+        "core_notes",
+        "uploads",
+        "timers",
+        "schedules",
+        "idempotency_keys",
+        "records",
+        "wakes",
+        "warm_sandboxes",
+    ] {
+        assert!(
+            held.iter().any(|r| r.contains(&format!(".{table}: "))),
+            "the word was to be in {table}"
+        );
+    }
+
+    // Refused while it is active, and while anything of it still goes.
+    let delete = |who: &str, name: &str| {
+        let r = http()
+            .delete(format!("{addr}/v1/members/{agent}"))
+            .query(&[("name", name)])
+            .bearer_auth(who);
+        async move {
+            let r = r.send().await.unwrap();
+            (r.status(), r.text().await.unwrap())
+        }
+    };
+    let (status, why) = delete(&session, "Ben").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{why}");
+    assert!(why.contains("retire it first"), "{why}");
+    let retire = Some(json!({ "status": "retired" }));
+    let (status, why) = send(
+        Method::PUT,
+        &format!("/v1/members/{agent}/status"),
+        key,
+        retire,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+    let (status, why) = delete(&session, "Ben").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{why}");
+    assert!(why.contains("a moment ago"), "{why}");
+    // A minute later.
+    db.execute(
+        "UPDATE agent_runtime.runs SET ended_at = ended_at - interval '2 minutes'",
+        &[],
+    )
+    .await
+    .unwrap();
+
+    // Never by a key, nor under another name, nor from another project.
+    let (status, why) = delete(key, "Ben").await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{why}");
+    let (status, why) = delete(&session, "ben").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    let elsewhere = {
+        let pool = pool(&st.url).unwrap();
+        let mut conn = pool.get().await.unwrap();
+        let tx = conn.transaction().await.unwrap();
+        let p = keys::create_project(&tx, &Actor::owner(), "Elsewhere")
+            .await
+            .unwrap();
+        let all: Vec<String> = SCOPES.iter().map(|s| s.to_string()).collect();
+        let k = keys::create_key(&tx, &Actor::owner(), &p.id, "first", &all)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        k.secret
+    };
+    let stranger = signed_in_person(addr, &elsewhere, "Max").await;
+    let (status, why) = delete(&stranger, "Ben").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{why}");
+    assert!(own.is_dir(), "a refusal removes nothing");
+
+    // Deleted, once its last shift has been put away.
+    let spent = |budgets: &Value| -> Vec<(String, f64)> {
+        let mut spent: Vec<(String, f64)> = budgets["budgets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|b| b["scope"] != "member")
+            .map(|b| (b["scope"].to_string(), b["spent_usd"].as_f64().unwrap()))
+            .collect();
+        spent.sort_by(|a, b| a.0.cmp(&b.0));
+        spent
+    };
+    let budgets = get_json(addr, key, "/v1/budgets").await;
+    let insights = get_json(addr, key, "/v1/insights?days=7").await;
+    assert!(spent(&budgets).iter().all(|(_, usd)| *usd > 0.0));
+    let mut last = (StatusCode::CONFLICT, String::new());
+    for _ in 0..100 {
+        last = delete(&session, "Ben").await;
+        if last.0 != StatusCode::CONFLICT {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(last.0, StatusCode::NO_CONTENT, "{}", last.1);
+
+    // The word is nowhere but in the audit chain, which only grows.
+    let left: Vec<String> = rows_with(&st.url, WORD)
+        .await
+        .into_iter()
+        .filter(|r| !r.contains("audit_events: "))
+        .collect();
+    assert!(left.is_empty(), "{left:#?}");
+    assert!(!own.exists() && !folder.join(".versions/Agents/Ben").exists());
+    assert!(folder.join("company/plans.md").is_file());
+    let chain = get_json(addr, key, "/v1/audit/verify").await;
+    assert_eq!(chain["ok"], true, "{chain}");
+    let events = get_json(addr, key, "/v1/audit?action=member.deleted").await;
+    assert_eq!(data_of(&events["events"][0])["name"], "Ben", "{events}");
+
+    // Its money still counts, against the same budgets and days.
+    let after = get_json(addr, key, "/v1/budgets").await;
+    assert_eq!(spent(&after), spent(&budgets));
+    assert_eq!(
+        after["budgets"].as_array().unwrap().len(),
+        2,
+        "its own went"
+    );
+    let later = get_json(addr, key, "/v1/insights?days=7").await;
+    for part in ["spend", "runs", "run_times"] {
+        assert_eq!(later[part], insights[part], "{part}");
+    }
+
+    // It is in no list, and nothing finds it.
+    for path in [
+        "/v1/members",
+        "/v1/runs",
+        "/v1/approvals",
+        "/v1/warm-sandboxes",
+    ] {
+        let listed = get_json(addr, key, path).await.to_string();
+        assert!(!listed.contains(&agent), "{path}: {listed}");
+    }
+    let (_, seen) = send(
+        Method::GET,
+        &format!("/v1/rooms/{}", room["id"].as_str().unwrap()),
+        &session,
+        None,
+    )
+    .await;
+    assert!(!seen["members"].to_string().contains(&agent), "{seen}");
+    for (method, path, body) in [
+        (Method::GET, format!("/v1/agents/{agent}"), None),
+        (
+            Method::PUT,
+            format!("/v1/members/{agent}/status"),
+            Some(json!({ "status": "active" })),
+        ),
+        (
+            Method::PUT,
+            format!("/v1/members/{agent}"),
+            Some(json!({ "name": "Back" })),
+        ),
+        (
+            Method::POST,
+            "/v1/runs".to_string(),
+            Some(json!({ "agent_id": agent, "task": "Anyone there?" })),
+        ),
+    ] {
+        let (status, why) = send(method, &path, key, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {why}");
+    }
+    assert_eq!(delete(&session, "Ben").await.0, StatusCode::NOT_FOUND);
+
+    // Its name is free, and the new Ben starts with nothing of the old.
+    let ben = Some(json!({ "kind": "agent", "name": "Ben" }));
+    let (status, ben) = send(Method::POST, "/v1/members", key, ben).await;
+    assert_eq!(status, StatusCode::CREATED, "{ben}");
+    assert_ne!(ben["id"], json!(agent));
+
+    // A person is not deleted this way.
+    let people = get_json(addr, key, "/v1/people").await;
+    let rosa = json!({ "kind": "person", "person_id": people["people"][0]["id"] });
+    let (_, rosa) = send(Method::POST, "/v1/members", key, Some(rosa)).await;
+    let refused = http()
+        .delete(format!(
+            "{addr}/v1/members/{}",
+            rosa["id"].as_str().unwrap()
+        ))
+        .query(&[("name", "Rosa")])
+        .bearer_auth(&session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
 }

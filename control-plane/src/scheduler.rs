@@ -213,6 +213,15 @@ pub trait Intake: Send + Sync {
         payload: &'a Value,
         merge: Merge,
     ) -> BoxFuture<'a, Result<bool, Error>>;
+    /// Removes everything kept of an agent deleted for good: its asks, its
+    /// work, its repeats and its limits. Answers false, removing nothing,
+    /// while work of it is going. The last thing its transaction does: a
+    /// scheduler may start no work of any agent until that ends.
+    fn forget<'a>(
+        &'a self,
+        tx: &'a Transaction<'_>,
+        agent: &'a str,
+    ) -> BoxFuture<'a, Result<bool, Error>>;
 }
 
 /// What the server asks of the scheduler it runs beside.
@@ -333,6 +342,18 @@ impl Intake for AgentShiftIntake {
                 .await
                 .map_err(shift_error)?;
             Ok(matches!(delivery, agent_shift::Delivery::Delivered { .. }))
+        })
+    }
+
+    fn forget<'a>(
+        &'a self,
+        tx: &'a Transaction<'_>,
+        agent: &'a str,
+    ) -> BoxFuture<'a, Result<bool, Error>> {
+        Box::pin(async move {
+            agent_shift::forget_agent(tx, agent)
+                .await
+                .map_err(shift_error)
         })
     }
 }

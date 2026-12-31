@@ -1342,11 +1342,13 @@ pub async fn list<C: GenericClient>(
     status: Option<&str>,
     limit: i64,
 ) -> Result<Vec<Run>, Error> {
-    list_where(c, project_id, agent_id, label, status, None, limit).await
+    select(c, project_id, agent_id, label, status, None, limit, false).await
 }
 
-/// A project's runs, newest first, filtered as [`list`] is and, when
-/// given, to the children of one run (RFC 0041).
+/// A project's runs as they are shown to people and applications: newest
+/// first, filtered as [`list`] is and, when given, to the children of one
+/// run (RFC 0041). The runs of an agent deleted for good are left out: only
+/// what they cost is kept (RFC 0076).
 pub async fn list_where<C: GenericClient>(
     c: &C,
     project_id: &str,
@@ -1356,6 +1358,30 @@ pub async fn list_where<C: GenericClient>(
     parent_run_id: Option<&str>,
     limit: i64,
 ) -> Result<Vec<Run>, Error> {
+    select(
+        c,
+        project_id,
+        agent_id,
+        label,
+        status,
+        parent_run_id,
+        limit,
+        true,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn select<C: GenericClient>(
+    c: &C,
+    project_id: &str,
+    agent_id: Option<&str>,
+    label: Option<&str>,
+    status: Option<&str>,
+    parent_run_id: Option<&str>,
+    limit: i64,
+    shown: bool,
+) -> Result<Vec<Run>, Error> {
     let rows = c
         .query(
             &format!(
@@ -1364,6 +1390,8 @@ pub async fn list_where<C: GenericClient>(
                    AND ($3::text IS NULL OR $3 = ANY(labels))
                    AND ($5::text IS NULL OR status = $5)
                    AND ($6::text IS NULL OR parent_run_id::text = $6)
+                   AND NOT ($7 AND member_id IN (SELECT id FROM agent_runtime.members
+                                                 WHERE deleted_at IS NOT NULL))
                  ORDER BY created_at DESC, id LIMIT $4"
             ),
             &[
@@ -1373,6 +1401,7 @@ pub async fn list_where<C: GenericClient>(
                 &limit,
                 &status,
                 &parent_run_id,
+                &shown,
             ],
         )
         .await?;

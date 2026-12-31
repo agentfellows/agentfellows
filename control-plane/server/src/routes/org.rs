@@ -1,11 +1,12 @@
 //! The organisation's shape: grades, roles, groups and their members.
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::IntoResponse;
 use runtime::Error;
 use runtime::org::{self, GradeInput, GroupInput, Place, RoleInput};
+use runtime::people;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -282,4 +283,38 @@ pub(crate) async fn set_member_status(
     .await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(Json(member).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Deleting {
+    /// The agent's name, so nobody deletes the wrong one.
+    name: String,
+}
+
+/// Deletes a retired agent and its history for good (RFC 0076). Nothing
+/// brings it back, so only an admin who signed in just now may, never a
+/// key: a leaked key could otherwise erase what it did.
+pub(crate) async fn delete_member(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Query(q): Query<Deleting>,
+) -> Answer {
+    const WHAT: &str = "delete an agent for good";
+    let (person, _) = caller.passkey_person(WHAT)?;
+    caller.needs("org:write")?;
+    caller.role(people::Role::Admin, WHAT)?;
+    caller.fresh(WHAT)?;
+    runtime::erase::forever(
+        &api.pool,
+        &api.broker,
+        api.post.as_ref(),
+        &person.actor(),
+        &person.project_id,
+        &id,
+        &q.name,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }

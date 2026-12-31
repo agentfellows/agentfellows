@@ -177,7 +177,7 @@ fn name_ok(name: &str, what: &str, max: usize) -> Result<String, Error> {
 
 /// Takes the project's organisation lock until the transaction ends, so
 /// two changes never check the tree against each other's half-made state.
-async fn lock(tx: &Transaction<'_>, project_id: &str) -> Result<(), Error> {
+pub(crate) async fn lock(tx: &Transaction<'_>, project_id: &str) -> Result<(), Error> {
     tx.execute(
         "SELECT pg_advisory_xact_lock(hashtext('org:' || $1::text))",
         &[&project_id],
@@ -708,7 +708,8 @@ pub async fn move_member(
             &format!(
                 "UPDATE agent_runtime.members SET name = $3, group_id = $4::text::uuid,
                      role_id = $5::text::uuid, grade_id = $6::text::uuid, manager_id = $7::text::uuid
-                 WHERE project_id = $1::text::uuid AND id::text = $2 RETURNING {MEMBER_COLUMNS}"
+                 WHERE project_id = $1::text::uuid AND id::text = $2 AND deleted_at IS NULL
+                 RETURNING {MEMBER_COLUMNS}"
             ),
             &[
                 &project_id,
@@ -852,13 +853,13 @@ async fn taken_name(
     Ok(())
 }
 
-/// One member.
+/// One member. An agent deleted for good is not found (RFC 0076).
 pub async fn member<C: GenericClient>(c: &C, project_id: &str, id: &str) -> Result<Member, Error> {
     let row = c
         .query_opt(
             &format!(
                 "SELECT {MEMBER_COLUMNS} FROM agent_runtime.members
-                 WHERE project_id = $1::text::uuid AND id::text = $2"
+                 WHERE project_id = $1::text::uuid AND id::text = $2 AND deleted_at IS NULL"
             ),
             &[&project_id, &id],
         )
@@ -872,8 +873,8 @@ pub async fn members<C: GenericClient>(c: &C, project_id: &str) -> Result<Vec<Me
     let rows = c
         .query(
             &format!(
-                "SELECT {MEMBER_COLUMNS} FROM agent_runtime.members WHERE project_id = $1::text::uuid
-                 ORDER BY lower(name)"
+                "SELECT {MEMBER_COLUMNS} FROM agent_runtime.members
+                 WHERE project_id = $1::text::uuid AND deleted_at IS NULL ORDER BY lower(name)"
             ),
             &[&project_id],
         )
