@@ -1,11 +1,11 @@
 # Quickstart
 
-In this quickstart you run an agent on your own machine and ask it a question. The agent can use a local model or an API provider, whichever you prefer.
+In this quickstart you run an agent on your own machine and ask it a question. You bring an API key from Anthropic or DeepSeek; a [local model](#another-model) works too.
 
 ## What you need
 
 - [Docker](https://docs.docker.com/get-started/get-docker/), running, if you want coding agents. If you have no Docker, `fella init` offers to [run without it](#without-docker).
-- A model: a local model through [Ollama](https://ollama.com), or an API key from a provider.
+- An API key from [Anthropic](https://platform.claude.com) or [DeepSeek](https://platform.deepseek.com). For a model on your own computer, see [Another model](#another-model).
 - An Apple silicon Mac, or Linux on x86-64 or arm64.
 - For the application in step 4: [Node](https://nodejs.org) 24 or later, or [uv](https://docs.astral.sh/uv/) for Python.
 
@@ -25,37 +25,15 @@ If you would rather build it yourself, see [Build from source](#build-from-sourc
 
 ## 2. Make a system
 
-`fella init` writes a system's settings and keys to a new folder, here `my-desk`, inside the folder you are in. Pick the steps for the model you use.
-
-### Local model
-
-With Ollama running, download the default model and create the system:
+In the folder where you want your system, run:
 
 ```sh
-ollama pull qwen2.5:7b
-fella init my-desk
+fella init
 ```
 
-To use a different Ollama model, add `--model NAME`.
+It asks two things: which folder the system goes in, and your API key. Press Enter to take the folder it offers, `my-desk`, then paste the key. The key is written to a file only you can read, `my-desk/env/agent-workspace`, and no agent sees it. The system's agents use `claude-sonnet-5-5` with an Anthropic key, and `deepseek-flash` with one from DeepSeek.
 
-### API provider
-
-The provider's API needs to be compatible with Anthropic's Messages API. For example:
-
-| Provider | Address | Model |
-| --- | --- | --- |
-| Anthropic | `https://api.anthropic.com` | `claude-sonnet-5-5` |
-| DeepSeek | `https://api.deepseek.com/anthropic` | `deepseek-flash` |
-
-1. Create the system with the model's name:
-
-   ```sh
-   fella init my-desk --model claude-sonnet-5-5
-   ```
-
-2. In `my-desk/fella.toml`, replace `http://127.0.0.1:11434` with the provider's address.
-3. In `my-desk/env/agent-workspace`, set `AW_UPSTREAM_API_KEY` to your key.
-4. Delete `my-desk/aw/prices.toml`. It sets the model's price to 0, which would make budgets count no cost.
+If you have no key yet, press Enter and add it to that file later, then run `fella restart`.
 
 ### Without Docker
 
@@ -120,11 +98,52 @@ The page makes a passkey for you, which can be your device's screen lock or a se
 
 ## If something goes wrong
 
-- **`postgres` failed:** Docker is most likely closed or not installed. Open it, wait until it says it is running, then run `fella down` and `fella up`.
+- **`postgres` failed:** `fella up` shows the end of its log. If Docker is closed, open it, wait until it says it is running, then run `fella up` again.
+- **macOS doesn't let `fella` use your Documents folder:** macOS asks once whether `fella` may use Documents, Desktop or Downloads, and doesn't ask again after **Don't Allow**. Open System Settings, **Privacy & Security**, **Files & Folders**, turn the folder on under `fella`, then run `fella up`. A system in another folder, such as one in your home folder, needs no permission.
 - **"No such file" or "no fella.toml":** you are in another folder. Go to `my-desk` first.
 - **Another process isn't `ready`:** `fella logs PROCESS` shows why.
-- **The answer is empty:** some local models spend their whole reply thinking. The default model, `qwen2.5:7b`, answers reliably.
-- **The run ends with an error:** with Ollama, check that it is running and has the model (`ollama list`). With an API provider, check the address, the key and the model's name.
+- **The answer is empty:** some local models spend their whole reply thinking. `qwen2.5:7b` answers reliably.
+- **The run ends with an error:** check your API key in `env/agent-workspace`, and that your account with the provider has credit. With Ollama, check that it is running and has the model (`ollama list`).
+
+## Another model
+
+`--model` names another model when you make a system. For a different one from Anthropic or DeepSeek, `fella init` still asks for your key:
+
+```sh
+fella init my-desk --model claude-opus-5-5
+```
+
+### A local model
+
+A model on your own computer is free and private, and needs no key. With [Ollama](https://ollama.com) running, download one and name it:
+
+```sh
+ollama pull qwen2.5:7b
+fella init my-desk --model qwen2.5:7b
+```
+
+To move a system you already have to a local model:
+
+1. In `fella.toml`, replace the address after `--upstream` with `http://127.0.0.1:11434`.
+2. In `env/agent-workspace`, set `AW_UPSTREAM_API_KEY=ollama`. Ollama ignores the key, but the setting can't be empty.
+3. In `app.env`, set `FELLA_MODEL=qwen2.5:7b`.
+4. Write the model's price, 0, to `aw/prices.toml`:
+
+   ```toml
+   [[model]]
+   prefix = "qwen2.5"
+   input = 0
+   output = 0
+   cache_read = 0
+   cache_write_5m = 0
+   cache_write_1h = 0
+   ```
+
+5. Run `fella restart`. Agents you made before keep the model they were given, until you change it in the console.
+
+### Another provider
+
+Any provider whose API is compatible with Anthropic's Messages API works. Make the system with Enter in place of a key, then set the provider's address after `--upstream` in `fella.toml`, your key in `env/agent-workspace`, the model in `app.env` and, if budgets should count its cost, the model's price in `aw/prices.toml`.
 
 ## Build from source
 

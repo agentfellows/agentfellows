@@ -25,7 +25,7 @@ If you run the programs without fella, set the variables in the environment of e
 | `FELLA_URL` | The server's address, for `/v1` |
 | `FELLA_KEY_FILE` | A file holding the project's API key, created by `fella-server init`. Your application can read the key from it, as the [SDK](sdk.md#make-a-client) samples do |
 | `FELLA_AW_URL` | agent-workspace's address |
-| `FELLA_MODEL` | The model the system was made with, such as `qwen2.5:7b` |
+| `FELLA_MODEL` | The model the system was made with, such as `claude-sonnet-5-5` |
 
 The examples also accept `FELLA_KEY`, which holds the key itself, in place of `FELLA_KEY_FILE`.
 
