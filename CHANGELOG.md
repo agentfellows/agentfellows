@@ -2,6 +2,17 @@
 
 Every change worth knowing about to the server, its API, `fella` and the SDK, newest first. The format follows [Keep a Changelog](https://keepachangelog.com), and versions will follow [Semantic Versioning](https://semver.org): before 1.0, a minor version may change the API. [agent-shift](shift/CHANGELOG.md) keeps its own.
 
+## Unreleased
+
+### Added
+
+- **`fella key` adds or changes your model provider's API key,** so no file has to be edited. `--forget` removes it before you delete a system.
+
+### Changed
+
+- **Your API key is kept in the Mac's Keychain,** or in the desktop's keyring on Linux, for systems made from now on. Where there is neither, as on a server, it is in a file only you can read, as before. In `fella.toml`, a process's `secrets` names the variables it is given from there.
+- **`fella init` takes any provider with an Anthropic-compatible API:** for a key that is not Anthropic's, it asks for the provider's address and the model. It also says what the key is for and where it is kept.
+
 ## 0.6.2
 
 A new system is set up with two answers: a folder and your API key.
