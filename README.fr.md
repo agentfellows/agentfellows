@@ -58,7 +58,7 @@ Vous trouverez aussi des paquets pour chaque plateforme sur la [page des version
 
 ## Essayez : posez une question à votre premier agent
 
-Il vous faut une clé d'API d'Anthropic ou de DeepSeek, et Docker en cours d'exécution si vous voulez des agents de code. Sans Docker, `fella init` vous propose de vous en passer. Pour utiliser plutôt un modèle sur votre propre ordinateur, consultez [Another model](https://agentfellows.dev/docs/quickstart#another-model).
+Il vous faut une clé d'API d'un fournisseur de modèles, comme Anthropic, et Docker en cours d'exécution si vous voulez des agents de code. Sans Docker, `fella init` vous propose de vous en passer. Pour utiliser plutôt un modèle sur votre propre ordinateur, consultez [Another model](https://agentfellows.dev/docs/quickstart#another-model).
 
 **1. Créez un système.** `fella init` vous demande un dossier et votre clé d'API, puis y écrit les réglages et les clés du système :
 
