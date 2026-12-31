@@ -7,9 +7,10 @@
 use std::time::SystemTime;
 
 use serde_json::Value;
-use tokio_postgres::Row;
+use tokio_postgres::{Row, Transaction};
 
-use crate::runtime::CANCEL_CHANNEL;
+use crate::limits::agent_key;
+use crate::runtime::{CANCEL_CHANNEL, lock_claim};
 use crate::wake::notify;
 use crate::{Error, Executor, Gate, Runtime};
 
@@ -110,6 +111,56 @@ pub struct AgentRecord {
     pub unanswered: i64,
     /// The keys of its running shifts, one at most per lane, oldest first.
     pub running: Vec<String>,
+}
+
+/// Removes an agent and everything kept of it, in the application's own
+/// transaction: its wakes with their reasons, its shifts with their
+/// outcomes, its waits, timers, schedules and lanes, and the limit under
+/// its own key. For an agent the application deletes for good; nothing
+/// brings the records back. Returns `false`, removing nothing, while a
+/// shift of the agent is running: cancel it, or let it end, and ask again.
+///
+/// No shift of any agent starts until the transaction ends, so call this
+/// last and commit soon. A wake or a timer set for the agent afterwards
+/// makes it anew: the application refuses those itself. A signal nobody
+/// waited for names no agent, and stays until its key is waited for.
+pub async fn forget_agent(tx: &Transaction<'_>, agent: &str) -> Result<bool, Error> {
+    // With the claim lock no shift starts and no timer fires; with the
+    // agent's row locked, a wake being written is waited for and a later
+    // one waits.
+    lock_claim(tx).await?;
+    tx.execute(
+        "SELECT 1 FROM agent_shift.agents WHERE id = $1 FOR UPDATE",
+        &[&agent],
+    )
+    .await?;
+    let running: bool = tx
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM agent_shift.shifts
+                            WHERE agent = $1 AND status = 'running')",
+            &[&agent],
+        )
+        .await?
+        .get(0);
+    if running {
+        return Ok(false);
+    }
+    // In this order: each table refers to those after it.
+    for table in ["wakes", "waits", "shifts", "timers", "schedules", "lanes"] {
+        tx.execute(
+            &format!("DELETE FROM agent_shift.{table} WHERE agent = $1"),
+            &[&agent],
+        )
+        .await?;
+    }
+    tx.execute("DELETE FROM agent_shift.agents WHERE id = $1", &[&agent])
+        .await?;
+    tx.execute(
+        "DELETE FROM agent_shift.limits WHERE key = $1",
+        &[&agent_key(agent)],
+    )
+    .await?;
+    Ok(true)
 }
 
 impl<G: Gate, E: Executor> Runtime<G, E> {
