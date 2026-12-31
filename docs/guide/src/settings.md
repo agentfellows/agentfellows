@@ -61,6 +61,8 @@ The examples also accept `FELLA_KEY`, which holds the key itself, in place of `F
 | `FELLA_CONSOLE` | `off` stops serving the [console](console.md) | On |
 | `FELLA_PRIVATE_ADDRESSES` | Applications on this machine or a private network that the server may call, separated by commas | None |
 | `FELLA_SERVICES` | The services that run agents, each with the variable that holds its key, as `VARIABLE=URL` separated by commas | None |
+| `FELLA_PROVIDER` | The name of the first provider profile, which `fella-server init` makes with the project. `fella init` sets it to the provider you chose | `Local` |
+| `FELLA_MODELS` | The models that profile offers, separated by commas, the first being the one a new agent starts with. Later changes are made on the console's Models page | None |
 | `FELLA_SERVICES_CA` | A file holding the certificate of an authority of your own that signs [sandbox hosts'](sandbox-hosts.md) certificates, trusted beside the public ones | None |
 | `FELLA_TOOLS_URL` | Where a run's session calls the server back, for its tools, inputs and skills. On [sandbox hosts](sandbox-hosts.md) apart from the server, an `https://` address they reach | `http://` and `FELLA_LISTEN`, then `/v1/tools` |
 | `FELLA_MAX_RUNS` | Concurrent runs on the server | 16 |
