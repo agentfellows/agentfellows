@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use agent_shift::{
-    AllowAll, Config, Decision, Executor, Gate, GateAnswer, Outcome, Runtime, Shift, Status, Wake,
+    AllowAll, Config, Decision, Executor, Gate, GateAnswer, Outcome, Runtime, Shift, Status, Timer,
+    Wake, forget_agent,
 };
 use common::{TestDb, Worker, count, eventually};
 use serde_json::json;
@@ -279,4 +280,64 @@ async fn the_records_say_what_each_shift_answered_and_how_it_ended() {
     assert!(agent.running.is_empty());
     assert!(rt.agent("nobody").await.unwrap().is_none());
     db.drop().await;
+}
+
+/// A forgotten agent leaves no row in any table, is refused while a shift of
+/// it runs, and comes back if the application's transaction rolls back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forgotten_agent_leaves_nothing_behind() {
+    let db = TestDb::new().await;
+    let rec = Recorder {
+        hold: Duration::from_secs(1),
+        ..Recorder::default()
+    };
+    let rt = start(config(&db), AllowAll, rec.clone()).await;
+    for agent in ["support-1", "support-2"] {
+        rt.wake(&Wake::new(agent, "ticket").reason(json!({ "text": "a private matter" })))
+            .await
+            .unwrap();
+        rt.set_timer(&Timer {
+            agent: agent.into(),
+            key: "follow-up".into(),
+            at: std::time::SystemTime::now() + Duration::from_secs(3600),
+            reason: json!({ "text": "ask again" }),
+            lane: String::new(),
+        })
+        .await
+        .unwrap();
+        rt.set_limit(&format!("agent:{agent}"), 2).await.unwrap();
+    }
+    let mut c = db.runtime().await;
+    eventually(LONG, "both shifts to start", || async {
+        rec.shifts.lock().unwrap().len() == 2
+    })
+    .await;
+    let tx = c.transaction().await.unwrap();
+    assert!(!forget_agent(&tx, "support-1").await.unwrap());
+    tx.rollback().await.unwrap();
+
+    let done = "SELECT count(*) FROM agent_shift.shifts WHERE status = 'done'";
+    eventually(LONG, "both shifts to end", || async {
+        count(&c, done).await == 2
+    })
+    .await;
+    // Undone with the application's transaction.
+    let tx = c.transaction().await.unwrap();
+    assert!(forget_agent(&tx, "support-1").await.unwrap());
+    tx.rollback().await.unwrap();
+    assert!(rt.agent("support-1").await.unwrap().is_some());
+
+    let tx = c.transaction().await.unwrap();
+    assert!(forget_agent(&tx, "support-1").await.unwrap());
+    assert!(forget_agent(&tx, "never-there").await.unwrap());
+    tx.commit().await.unwrap();
+    for (table, left) in [("wakes", 1), ("shifts", 1), ("timers", 1), ("lanes", 1)] {
+        let all = format!("SELECT count(*) FROM agent_shift.{table}");
+        assert_eq!(count(&c, &all).await, left, "{table}");
+        let gone = format!("{all} WHERE agent = 'support-1'");
+        assert_eq!(count(&c, &gone).await, 0, "{table}");
+    }
+    assert!(rt.agent("support-1").await.unwrap().is_none());
+    let limits = rt.limits().await.unwrap();
+    assert_eq!(limits.len(), 1, "{limits:?}");
 }

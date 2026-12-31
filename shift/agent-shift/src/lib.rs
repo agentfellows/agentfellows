@@ -47,7 +47,9 @@ mod shift;
 mod wait;
 mod wake;
 
-pub use control::{AgentRecord, GateAnswer, LaneRecord, ShiftRecord, Status, WakeRecord};
+pub use control::{
+    AgentRecord, GateAnswer, LaneRecord, ShiftRecord, Status, WakeRecord, forget_agent,
+};
 pub use error::Error;
 pub use limits::{KeyedLimit, agent_key};
 pub use runtime::{Config, Runtime};
