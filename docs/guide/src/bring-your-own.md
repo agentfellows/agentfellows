@@ -62,7 +62,7 @@ base_url = "https://api.deepseek.com/anthropic"
 key_env = "DEEPSEEK_API_KEY"
 ```
 
-Put the key in `env/agent-workspace`, then restart the system so it picks the key up.
+Give the key to `agent-workspace` as its `key_env` variable: in `fella.toml`, name it under that process's `secrets`, with a service of your choice, and keep it there with your Mac's Keychain (`security add-generic-password -s SERVICE -a NAME -w`) or your desktop's keyring (`secret-tool store --label SERVICE service SERVICE account NAME`). Or set it in the environment where you start `fella`. Then restart the system.
 
 The console's Models page shows every profile, and an admin can add or change one there.
 

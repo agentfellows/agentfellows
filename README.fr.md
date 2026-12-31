@@ -60,7 +60,7 @@ Vous trouverez aussi des paquets pour chaque plateforme sur la [page des version
 
 Il vous faut une clé d'API d'un fournisseur de modèles, comme Anthropic, et Docker en cours d'exécution si vous voulez des agents de code. Sans Docker, `fella init` vous propose de vous en passer. Pour utiliser plutôt un modèle sur votre propre ordinateur, consultez [Another model](https://agentfellows.dev/docs/quickstart#another-model).
 
-**1. Créez un système.** `fella init` vous demande un dossier et votre clé d'API, puis y écrit les réglages et les clés du système :
+**1. Créez un système.** `fella init` vous guide : un dossier, votre clé d'API, aussitôt essayée auprès du fournisseur, puis il démarre le système et ouvre la console dans votre navigateur. La première fois, le script d'installation ci-dessus le lance pour vous.
 
 ```sh
 fella init
@@ -110,7 +110,7 @@ after = ["project", "broker", "agent-workspace"]
 ready = "http://127.0.0.1:7081/v1/health"
 ```
 
-**2. Démarrez-le.** Les processus démarrent dans l'ordre, et Ctrl-C les arrête tous. Une fois le système lancé, la console se trouve à l'adresse http://127.0.0.1:7081.
+**2. Démarrez-le et arrêtez-le.** Sur Mac, le système tourne en arrière-plan et `fella down` l'arrête. Sous Linux, il tourne dans ce terminal jusqu'à Ctrl-C, et ceci le redémarre :
 
 ```sh
 cd my-desk

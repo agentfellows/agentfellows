@@ -60,7 +60,7 @@ Pakete für jede Plattform findest du auch auf der [Release-Seite](https://githu
 
 Du brauchst einen API-Schlüssel eines Modellanbieters, zum Beispiel Anthropic, und ein laufendes Docker, wenn du Coding-Agenten nutzen möchtest. Ohne Docker bietet `fella init` an, das System ohne Docker zu betreiben. Wie du stattdessen ein Modell auf deinem eigenen Rechner verwendest, zeigt [Another model](https://agentfellows.dev/docs/quickstart#another-model).
 
-**1. Ein System anlegen.** `fella init` fragt nach einem Ordner und deinem API-Schlüssel und schreibt die Einstellungen und Schlüssel des Systems dorthin:
+**1. Ein System anlegen.** `fella init` führt dich hindurch: ein Ordner, dein API-Schlüssel, der gleich beim Anbieter geprüft wird, dann startet das System und die Konsole öffnet sich in deinem Browser. Beim ersten Mal startet das Installationsskript oben diesen Schritt für dich.
 
 ```sh
 fella init
@@ -110,7 +110,7 @@ after = ["project", "broker", "agent-workspace"]
 ready = "http://127.0.0.1:7081/v1/health"
 ```
 
-**2. Starten.** Alle Prozesse starten der Reihe nach, und Strg-C beendet sie alle. Sobald das System läuft, findest du die Konsole unter http://127.0.0.1:7081.
+**2. Starten und beenden.** Auf dem Mac läuft das System im Hintergrund, und `fella down` beendet es. Unter Linux läuft es in diesem Terminal bis Strg-C, und so startest du es wieder:
 
 ```sh
 cd my-desk

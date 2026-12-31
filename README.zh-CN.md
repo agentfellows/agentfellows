@@ -60,7 +60,7 @@ brew install agentfellows/tap/fella
 
 你需要一个模型提供商（例如 Anthropic）的 API 密钥。如果要使用编程智能体，还需要正在运行的 Docker；没有 Docker 时，`fella init` 会提供不使用 Docker 的运行方式。如果想改用自己电脑上的模型，请参阅 [Another model](https://agentfellows.dev/docs/quickstart#another-model)。
 
-**1. 创建系统。** `fella init` 会询问文件夹和你的 API 密钥，并把系统的设置和密钥写入该文件夹：
+**1. 创建系统。** `fella init` 会一步步引导你：选择文件夹，输入 API 密钥（会立即向提供商验证），然后启动系统并在浏览器中打开控制台。首次安装时，上面的安装脚本会自动开始这一步。
 
 ```sh
 fella init
@@ -110,7 +110,7 @@ after = ["project", "broker", "agent-workspace"]
 ready = "http://127.0.0.1:7081/v1/health"
 ```
 
-**2. 启动系统。** 所有进程按顺序启动，按 Ctrl-C 可全部停止。启动后，控制台位于 http://127.0.0.1:7081 。
+**2. 启动和停止。** 在 Mac 上，系统在后台运行，用 `fella down` 停止。在 Linux 上，它在该终端中运行，直到按下 Ctrl-C；用以下命令再次启动：
 
 ```sh
 cd my-desk
