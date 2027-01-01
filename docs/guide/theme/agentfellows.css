@@ -87,13 +87,7 @@ html.coal #mdbook-theme-toggle .sun, html.light #mdbook-theme-toggle .moon { dis
 .sidebar .sidebar-scrollbox { padding: 16px 0 32px; }
 .sidebar-resize-handle { display: none !important; }
 .chapter { padding: 0; margin: 0; }
-.chapter li.part-title { display: flex; align-items: center; gap: 8px; font: 600 1.2rem var(--mono-font); letter-spacing: 0.06em; text-transform: uppercase; color: var(--g, var(--fg)); margin: 28px 0 8px; padding: 0 18px; }
-/* Each section has a colour, as the groups in the landing page's menu do. */
-.chapter > li:nth-child(5n+1 of .part-title) { --g: var(--blue); }
-.chapter > li:nth-child(5n+2 of .part-title) { --g: var(--gold); }
-.chapter > li:nth-child(5n+3 of .part-title) { --g: var(--violet); }
-.chapter > li:nth-child(5n+4 of .part-title) { --g: var(--green); }
-.chapter > li:nth-child(5n+5 of .part-title) { --g: var(--clay); }
+.chapter li.part-title { font-size: 1.45rem; font-weight: 600; color: var(--fg); margin: 26px 0 6px; padding: 0 18px; }
 .chapter li.part-title:first-child { margin-top: 0; }
 .chapter li.chapter-item { line-height: 1.35; margin: 0; }
 .chapter ol.section { padding: 0; }
