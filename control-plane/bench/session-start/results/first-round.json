@@ -124,47 +124,5 @@
    "model": null,
    "bytes": null
   }
- ],
- "kodelet": [
-  {
-   "outcome": "blocked",
-   "sandbox": null,
-   "harness": null,
-   "request": null,
-   "model": null,
-   "bytes": null
-  },
-  {
-   "outcome": "blocked",
-   "sandbox": null,
-   "harness": null,
-   "request": null,
-   "model": null,
-   "bytes": null
-  },
-  {
-   "outcome": "blocked",
-   "sandbox": null,
-   "harness": null,
-   "request": null,
-   "model": null,
-   "bytes": null
-  },
-  {
-   "outcome": "blocked",
-   "sandbox": null,
-   "harness": null,
-   "request": null,
-   "model": null,
-   "bytes": null
-  },
-  {
-   "outcome": "blocked",
-   "sandbox": null,
-   "harness": null,
-   "request": null,
-   "model": null,
-   "bytes": null
-  }
  ]
 }

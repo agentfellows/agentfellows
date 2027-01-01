@@ -33,7 +33,7 @@ AgentFellows est un backend open source pour les applications qui font tourner d
 
 ![Comment un agent s'exécute : votre application appelle le SDK, le serveur fait tourner le harness de l'agent dans un bac à sable sans aucune clé, et le broker ajoute la clé du modèle à la sortie](docs/assets/how-it-runs.png)
 
-- **Harness natif.** Les agents tournent dans OpenCode, pi, Kodelet ou goose, avec les outils et les skills propres au harness. Claude Code fonctionne aussi, si vous l'installez vous-même.
+- **Harness natif.** Les agents tournent dans OpenCode, pi ou goose, avec les outils et les skills propres au harness. Claude Code fonctionne aussi, si vous l'installez vous-même.
 - **Tous les modèles.** Les modèles d'Anthropic, toute API compatible, les modèles ouverts via Ollama et les modèles embarqués d'Apple sur Mac.
 - **Bacs à sable sans clés.** Aucune vraie clé n'entre jamais dans un bac à sable. La passerelle ajoute les clés aux appels à la sortie.
 - **Approbations par passkey.** Un appel qui nécessite une approbation attend qu'une personne le signe avec une passkey (clé d'accès).

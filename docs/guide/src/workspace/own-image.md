@@ -33,9 +33,9 @@ An image needs the following:
 | Needed | Why |
 |---|---|
 | Linux, for your machine's architecture, with `/bin/sh` | The sandbox runs it |
-| The agent's program on `PATH`: `claude`, `opencode`, `pi`, `kodelet` or `goose` | `aw` starts it |
+| The agent's program on `PATH`: `claude`, `opencode`, `pi` or `goose` | `aw` starts it |
 | `aw-tool`, in `/usr/local/bin` | Needed only for sessions with tools |
-| `aw-pi`, `aw-kodelet` or `aw-goose` | Needed only for pi, Kodelet or goose, where they set the agent up for the session |
+| `aw-pi` or `aw-goose` | Needed only for pi or goose, where they set the agent up for the session |
 | A user who can write `/workspace` | On macOS. On Linux, `aw` runs the sandbox as your user |
 
 The image doesn't need to be trusted. The key, the budget, the clock and the network are held outside it, so a hostile image can do no more than the agent in it.

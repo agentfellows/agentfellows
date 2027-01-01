@@ -32,7 +32,7 @@ A warm sandbox keeps its files, its workspace and its installed state. The harne
 
 This keeps RFC 0014's decisions whole: the server chooses what each run is given, the conversation works on any harness and model, and a turn's context is no larger for the turns before it. What a warm turn skips is the sandbox's start, the workspace's preparation and, on a pool host, finding room and the image. The harness's own start, about a second here, is paid each turn.
 
-Every harness can resume its own saved conversation (each image's help, read 2026-12-16: Claude Code `--resume`, OpenCode `--session`, pi `--session`, Kodelet `--resume`, goose `--resume`), by a flag given when it starts, so resuming would still start the harness each turn. It is not resumed (Decided, 1).
+Every harness can resume its own saved conversation (each image's help, read 2026-12-16: Claude Code `--resume`, OpenCode `--session`, pi `--session`, goose `--resume`), by a flag given when it starts, so resuming would still start the harness each turn. It is not resumed (Decided, 1).
 
 ### 2. The setting
 

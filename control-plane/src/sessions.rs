@@ -1250,9 +1250,6 @@ async fn release(pool: &Pool, run: &Run) -> Result<(), Error> {
 
 /// The harnesses that reach the tool service through `aw-tool` from their
 /// bash tool rather than as tools of their own: pi has no MCP client.
-/// Kodelet is given the tools by agent-workspace's extension once its
-/// built-in tools have a level (agent-workspace's RFC 0029), which every
-/// session now sets.
 const SHELL_TOOLS: &[&str] = &["pi"];
 
 /// The harness of a talk session (agent-workspace's RFC 0019): no sandbox
@@ -1276,8 +1273,7 @@ pub fn texts(harness: &str, out: &[u8]) -> Vec<String> {
             continue;
         };
         match harness {
-            // agent-workspace gives Kodelet's answer in Claude Code's shape.
-            "claude-code" | "kodelet" if e["type"] == "result" => {
+            "claude-code" if e["type"] == "result" => {
                 if let Some(s) = e["result"].as_str() {
                     texts.push(s.to_string());
                 }
@@ -1473,10 +1469,6 @@ mod tests {
         assert_eq!(
             answer("claude-code", br#"{"type":"result","result":"Done."}"#),
             "Done."
-        );
-        assert_eq!(
-            answer("kodelet", br#"{"type":"result","result":"Sent."}"#),
-            "Sent."
         );
         assert_eq!(answer("pi", b"not json\n"), "");
         let talk = b"{\"type\":\"text\",\"text\":\"Let me look.\"}\n{\"type\":\"text\",\"text\":\"One story waits.\"}\n";

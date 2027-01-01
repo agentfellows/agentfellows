@@ -9,7 +9,6 @@
 | `claude-code` | [Claude Code](https://www.anthropic.com/claude-code) | Its own MCP client |
 | `opencode` | [OpenCode](https://opencode.ai) | Its own MCP client |
 | `pi` | [pi](https://github.com/badlogic/pi-mono) | `aw-tool` |
-| `kodelet` | [Kodelet](https://github.com/jingkaihe/kodelet) | `aw-tool` |
 | `goose` | [goose](https://github.com/block/goose) | Its own MCP client |
 | `talk` | None: `aw` holds the conversation, with no sandbox. Available through `aw serve` only | `aw` |
 

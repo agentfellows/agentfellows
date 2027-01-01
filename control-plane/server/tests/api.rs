@@ -2839,7 +2839,7 @@ async fn a_command_is_decided_and_recorded() {
     );
 
     // An agent whose built-in tools are guarded: only on Claude Code,
-    // OpenCode or Kodelet, and its session is given the gateway and the
+    // OpenCode or goose, and its session is given the gateway and the
     // check, with no tools.
     let settings = |harness: &str| {
         json!({ "instructions": "Sum the sales.", "profile_id": profile, "model": "qwen2.5:7b",
@@ -2858,9 +2858,9 @@ async fn a_command_is_decided_and_recorded() {
             .text()
             .await
             .unwrap()
-            .contains("claude-code, opencode, kodelet")
+            .contains("claude-code, opencode, goose")
     );
-    for harness in ["opencode", "kodelet"] {
+    for harness in ["opencode", "goose"] {
         let on = http()
             .put(format!("{addr}/v1/agents/{agent}/settings"))
             .bearer_auth(&key)

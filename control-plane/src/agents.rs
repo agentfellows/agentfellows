@@ -19,10 +19,10 @@ use crate::org::{self, Grade, Member};
 use crate::tiers::HARNESSES;
 
 /// The harnesses whose commands agent-workspace has checked by the gateway,
-/// Claude Code by its hooks (agent-workspace's RFC 0027), OpenCode, Kodelet
-/// and goose by a shell of agent-workspace's in place of their own (its RFC
+/// Claude Code by its hooks (agent-workspace's RFC 0027), OpenCode and
+/// goose by a shell of agent-workspace's in place of their own (its RFC
 /// 0028 and RFC 0030): an agent with `builtins: guarded` runs on one of them.
-pub const GUARDED_HARNESSES: &[&str] = &["claude-code", "opencode", "kodelet", "goose"];
+pub const GUARDED_HARNESSES: &[&str] = &["claude-code", "opencode", "goose"];
 
 /// The levels of an agent's built-in tools (RFC 0066 section 1), from
 /// least to most.

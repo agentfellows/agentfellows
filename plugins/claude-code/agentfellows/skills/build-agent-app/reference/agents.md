@@ -19,9 +19,9 @@ An agent is a **member** of the project (`POST /v1/members` with `kind: "agent"`
 |---|---|---|
 | `talk` | None | The agent answers and calls tools: chat, triage, drafting, lookups |
 | `claude-code`, `opencode` | Yes, Docker | It must clone a repository, edit files, run tests or scripts |
-| `pi`, `kodelet`, `goose` | Yes | The same, with other harnesses |
+| `pi`, `goose` | Yes | The same, with other harnesses |
 
-A sandboxed agent's shell commands are checked by the **guarded shell**: reading and building run, a risky command is judged or held for a person. Claude Code and OpenCode call the project's tools through MCP, as their own tools; pi and Kodelet call them with the shell command `aw-tool project TOOL 'JSON'`, which their instructions must name.
+A sandboxed agent's shell commands are checked by the **guarded shell**: reading and building run, a risky command is judged or held for a person. Claude Code and OpenCode call the project's tools through MCP, as their own tools; pi calls them with the shell command `aw-tool project TOOL 'JSON'`, which its instructions must name.
 
 A small local model often fails to call tools. For an agent with tools, suggest a model that handles them well, such as Claude Sonnet, which the system's owner sets up as the quickstart's "API provider" steps show.
 

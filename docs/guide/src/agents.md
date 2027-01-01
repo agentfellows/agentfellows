@@ -57,7 +57,7 @@ The harness is the program that drives the model. It decides whether the agent w
 | Harness | Sandbox | Good for |
 |---|---|---|
 | `talk` | None | Conversations and tool calls |
-| `pi`, `opencode`, `claude-code`, `kodelet`, `goose` | Docker | Work with files and a shell |
+| `pi`, `opencode`, `claude-code`, `goose` | Docker | Work with files and a shell |
 
 The sandboxed harnesses need images. You build them once, in your `agent-workspace` folder, with `make image`.
 
@@ -86,7 +86,7 @@ The setting `builtins` sets what an agent's harness can do besides calling your 
 | `guarded` | also run commands, each decided first |
 | `shell` | also run any command, which is recorded but not stopped |
 
-When you leave `builtins` out, it is `guarded` on `claude-code`, `opencode`, `kodelet` and `goose`, and `shell` on `pi`. `pi` reaches the project's tools through its shell, so `shell` is the only level it takes. At every level the harness loads only the project's MCP service and none of its own settings.
+When you leave `builtins` out, it is `guarded` on `claude-code`, `opencode` and `goose`, and `shell` on `pi`. `pi` reaches the project's tools through its shell, so `shell` is the only level it takes. At every level the harness loads only the project's MCP service and none of its own settings.
 
 With `guarded`, each command the agent runs in its sandbox is decided before it runs: by your project's rules, by a judge, or by a person. The default rules let reading and building run, and they make a person decide on deleting, pushing and installing. [Command rules](command-rules.md) explains the decisions, the defaults, your own rules and the judge.
 

@@ -27,7 +27,7 @@ const SUBAGENT_WAYS = [
 ];
 
 // The harnesses whose commands can be decided first.
-const GUARDED_HARNESSES = ["claude-code", "opencode", "kodelet", "goose"];
+const GUARDED_HARNESSES = ["claude-code", "opencode", "goose"];
 const EFFORTS = [
   ["", "As the harness sets it"],
   ["low", "Low"],

@@ -13,7 +13,7 @@ Agent Workspace sits between the agent and the machine. It isn't an agent, and i
 ## What sets it apart
 
 - **Every limit is outside the agent.** The key, the budget, the clock and the network are held by `aw`, the gateway and the edge. The agent runs with full permissions inside its sandbox, and it still can't exceed them.
-- **It runs the agents people already use.** Claude Code, OpenCode, pi and Kodelet each keep their own loop and tools. A session file names the harness, and `aw` sets it up.
+- **It runs the agents people already use.** Claude Code, OpenCode, pi and goose each keep their own loop and tools. A session file names the harness, and `aw` sets it up.
 - **One record for every agent.** Model calls, cost, tool calls, network attempts and the outcome are written the same way whatever the harness.
 - **It runs on your machine.** Nothing is sent anywhere except to the model and the hosts you allow. Ollama and other local models work too.
 - **A person or an application, the same session.** `aw run` opens the agent in your terminal or runs it from a prompt. `aw serve` does the same over HTTP for an application.

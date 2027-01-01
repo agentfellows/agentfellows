@@ -8,7 +8,7 @@ An agent hands a piece of its task to a subagent with the server's tool `subagen
 
 ## Terms
 
-- **Harness:** the agent program in the sandbox: Claude Code, OpenCode, pi, Kodelet or goose.
+- **Harness:** the agent program in the sandbox: Claude Code, OpenCode, pi or goose.
 - **Subagent:** a piece of an agent's task done with a context of its own, whose answer comes back to the agent that asked for it.
 - **Parent and child:** the run that calls `subagent_run`, and the run it starts (RFC 0041).
 - **Level:** an agent's `builtins`: `none`, `files`, `guarded` or `shell` (RFC 0026, RFC 0066).
@@ -23,7 +23,6 @@ An agent hands a piece of its task to a subagent with the server's tool `subagen
 | Claude Code | `Agent` (formerly `Task`), and `Workflow`, which runs several | `guarded`, `shell` |
 | OpenCode | `task` | `files`, `guarded`, `shell` |
 | goose | `summon` | `shell` |
-| Kodelet | not allowed | |
 | pi | none | |
 
 A harness subagent runs inside the parent's sandbox and process. Its model requests and tool calls are recorded as the parent run's, with no mark of which subagent made them. It has all of the parent's tools.
@@ -120,7 +119,7 @@ As any child (RFC 0045): the agent's instructions, its notes and memory, the tas
 In an RFC of agent-workspace's own:
 
 - **The harness tools by setting.** agent-workspace is told the agent's `subagents`. With `server` or `off` it turns Claude Code's `Agent` and `Workflow`, OpenCode's `task` and goose's `summon` off at every level. With `harness` it turns them on at every level, kept to the level's built-in tools.
-- **Tool calls outlast the wait.** Measured on 2026-12-16 (agent-workspace RFC 0031): goose (21 minutes) and pi and Kodelet through `aw-tool` (5 minutes) wait for a late answer. Claude Code and OpenCode end a call at 60 seconds unless told; agent-workspace tells both 5 minutes, and OpenCode 1.18.34 ends one at 5 minutes whatever it is told. The server's wait stays below that.
+- **Tool calls outlast the wait.** Measured on 2026-12-16 (agent-workspace RFC 0031): goose (21 minutes) and pi through `aw-tool` (5 minutes) wait for a late answer. Claude Code and OpenCode end a call at 60 seconds unless told; agent-workspace tells both 5 minutes, and OpenCode 1.18.34 ends one at 5 minutes whatever it is told. The server's wait stays below that.
 
 ## Not in this RFC
 
