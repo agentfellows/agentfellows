@@ -27,7 +27,7 @@ The gateway speaks Anthropic's Messages API, so the model can be Anthropic's or 
 
 ## With your application's tools
 
-Your application's tools are MCP servers, named in the session file. Claude Code and OpenCode call them with their own MCP clients. pi and Kodelet call them with `aw-tool`, a command in the sandbox:
+Your application's tools are MCP servers, named in the session file. Claude Code and OpenCode call them with their own MCP clients. pi calls them with `aw-tool`, a command in the sandbox:
 
 ```sh
 aw-tool company greet '{"name":"Ada"}'

@@ -20,7 +20,7 @@ prefix="$2"
 shift 2
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
-names="edge claude-code-base opencode pi kodelet goose"
+names="edge claude-code-base opencode pi goose"
 
 # The line of agent-workspace's Dockerfile that installs Claude Code. It is
 # left out of the base and becomes the recipe.

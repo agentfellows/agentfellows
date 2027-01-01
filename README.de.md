@@ -33,7 +33,7 @@ AgentFellows ist ein Open-Source-Backend für Anwendungen, die KI-Agenten ausfü
 
 ![So läuft ein Agent: Deine App ruft das SDK auf, der Server führt die Harness des Agenten in einer Sandbox ohne Schlüssel aus, und der Broker fügt den Schlüssel des Modells auf dem Weg nach draußen hinzu](docs/assets/how-it-runs.png)
 
-- **Native Harness.** Agenten laufen in OpenCode, pi, Kodelet oder goose, mit den eigenen Tools und Skills der Harness. Claude Code funktioniert auch, wenn du es selbst installierst.
+- **Native Harness.** Agenten laufen in OpenCode, pi oder goose, mit den eigenen Tools und Skills der Harness. Claude Code funktioniert auch, wenn du es selbst installierst.
 - **Jedes Modell.** Die Modelle von Anthropic, jede kompatible API, offene Modelle über Ollama und Apples On-Device-Modelle auf dem Mac.
 - **Sandboxes ohne Schlüssel.** Kein echter Schlüssel gelangt je in eine Sandbox. Das Gateway fügt Schlüssel erst auf dem Weg nach draußen hinzu.
 - **Freigaben mit Passkey.** Ein Aufruf, der eine Freigabe braucht, wartet, bis ein Mensch ihn mit einem Passkey signiert.

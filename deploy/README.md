@@ -10,12 +10,12 @@ These are the ways to run a whole system somewhere other than a laptop ([RFC 000
 | `ghcr.io/agentfellows/aw` | agent-workspace's `aw` and the Docker client | root, since it drives the host's Docker |
 | `ghcr.io/agentfellows/fella-judge` | llama.cpp's server and a start script that fetches the command judge's model, Qwen3.5 9B, into `/models` the first time and checks its SHA-256 (RFC 0066). Optional: `--profile judge` | A user of its own, in `/models` |
 | `ghcr.io/agentfellows/sandbox-edge` | The edge: a sandbox's only way out | Its own user, with nothing else |
-| `ghcr.io/agentfellows/sandbox-<agent>` | One agent, for `opencode`, `pi`, `kodelet` and `goose`, with `aw-tool` | The agent's user |
+| `ghcr.io/agentfellows/sandbox-<agent>` | One agent, for `opencode`, `pi` and `goose`, with `aw-tool` | The agent's user |
 | `ghcr.io/agentfellows/sandbox-claude-code-base` | What Claude Code's image needs, without Claude Code, and the recipe that adds it | The agent's user |
 
 Each release pushes all of them, for `linux/amd64` and `linux/arm64`, tagged with its version. The sandbox images are agent-workspace's, built from the commit the release's `aw` is, until agent-workspace publishes its own.
 
-Claude Code is Anthropic's own program and is not open source, so no image here holds it, and a system starts without it. Agents on `opencode`, `pi`, `kodelet` and `goose` need nothing more. For the `claude-code` harness there are two ways:
+Claude Code is Anthropic's own program and is not open source, so no image here holds it, and a system starts without it. Agents on `opencode`, `pi` and `goose` need nothing more. For the `claude-code` harness there are two ways:
 
 - **Let the start install it.** Set `FELLA_CLAUDE_CODE=on` in `.env`, `sandbox.claudeCode=true` in the chart, or `FELLA_HOST_CLAUDE_CODE=on` on the server for its rented sandbox hosts. The machine that runs agents then pulls `sandbox-claude-code-base` and runs the recipe inside it, which installs one fixed version of Claude Code from npm, so it needs to reach `registry.npmjs.org`. When it can't, the start goes on with the other agents ready and says that Claude Code's image could not be made. Compose does this once for each release.
 - **Bring an image of your own.** Build one that holds Claude Code and name it `agent-workspace/claude-code:latest` on the machine that runs agents. `sandbox-claude-code-base` is a good place to start from: it holds everything else the harness needs, and its recipe is in `/usr/share/agentfellows/claude-code.Dockerfile`.

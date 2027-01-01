@@ -1,6 +1,6 @@
 # agent-top
 
-agent-top is a terminal dashboard for the coding agents running on your machine: htop for local coding agents. It reads the transcripts the harnesses already write and the process table the system already keeps, and shows every Claude Code, Codex, Gemini CLI, OpenCode and Kodelet session in one place.
+agent-top is a terminal dashboard for the coding agents running on your machine: htop for local coding agents. It reads the transcripts the harnesses already write and the process table the system already keeps, and shows every Claude Code, Codex, Gemini CLI and OpenCode session in one place.
 
 It is a project of its own, under the MIT License, and works without AgentFellows.
 

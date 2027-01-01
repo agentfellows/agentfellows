@@ -1,10 +1,10 @@
 <div class="dots"><div>
 <h1>A sandbox, a budget and a clock for any coding agent.</h1>
-<p>Run Claude Code, OpenCode, pi, Kodelet or goose in a sandbox of its own. Your model key stays outside, and every step is recorded.</p>
+<p>Run Claude Code, OpenCode, pi or goose in a sandbox of its own. Your model key stays outside, and every step is recorded.</p>
 <div class="cta"><a class="btn hot" href="quickstart.html">Quickstart</a><a class="btn" href="architecture.html">Architecture</a></div>
 </div></div>
 
-Agent Workspace runs an AI coding agent, such as Claude Code, OpenCode, pi, Kodelet or goose, in a sandbox of its own. You set how long the agent may run, what it may spend, which hosts it may reach and which model it may use. Your model key never enters the sandbox. A gateway outside it adds the key to each call and stops the session when the budget or the time runs out. Every step is recorded, so you can read back what the agent did and what it cost.
+Agent Workspace runs an AI coding agent, such as Claude Code, OpenCode, pi or goose, in a sandbox of its own. You set how long the agent may run, what it may spend, which hosts it may reach and which model it may use. Your model key never enters the sandbox. A gateway outside it adds the key to each call and stops the session when the budget or the time runs out. Every step is recorded, so you can read back what the agent did and what it cost.
 
 Run a session from the terminal with `aw`, or from an application through `aw serve`, an HTTP API with Go and Rust SDKs.
 

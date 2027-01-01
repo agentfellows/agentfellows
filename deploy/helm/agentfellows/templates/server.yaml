@@ -146,7 +146,7 @@ spec:
             - sh
             - -ec
             - |
-              for name in opencode pi kodelet goose; do
+              for name in opencode pi goose; do
                 docker pull -q "$FROM/sandbox-$name:$VERSION"
                 docker tag "$FROM/sandbox-$name:$VERSION" "agent-workspace/$name:latest"
               done

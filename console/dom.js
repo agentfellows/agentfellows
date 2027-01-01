@@ -96,7 +96,7 @@ export function size(bytes) {
 }
 
 /** The harnesses an agent may run on. */
-export const HARNESSES = ["pi", "opencode", "claude-code", "kodelet", "goose", "talk"];
+export const HARNESSES = ["pi", "opencode", "claude-code", "goose", "talk"];
 
 // The harnesses that have a subagent tool of their own.
 export const HARNESS_SUBAGENTS = ["claude-code", "opencode", "goose"];

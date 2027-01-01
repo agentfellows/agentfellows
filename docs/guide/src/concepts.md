@@ -8,7 +8,7 @@ AgentFellows is built from a handful of ideas, and the rest of the guide uses th
 
 **Agent.** A member with settings: its instructions, model, tools, daily budget and harness. Each change to the settings makes a new revision.
 
-**Harness.** The program that drives the model. `pi`, `opencode`, `claude-code`, `kodelet` and `goose` work in a sandbox with files and a shell. `talk` uses tools and runs without a sandbox.
+**Harness.** The program that drives the model. `pi`, `opencode`, `claude-code` and `goose` work in a sandbox with files and a shell. `talk` uses tools and runs without a sandbox.
 
 **Provider profile.** The address of a model, together with the name of the variable that holds its key.
 

@@ -2,7 +2,7 @@
 
 Guarded commands let an agent use a shell in its sandbox while you stay in control of what it runs. Before each command runs, it is checked: your project's command rules decide most commands at once, a judge (an LLM or a service of your own) can read the ones that need a closer look, and a person decides the rest with a passkey.
 
-Guarded commands are on when an agent's `builtins` setting is `guarded`. That is the default on `claude-code`, `opencode`, `kodelet` and `goose`. [Create and run agents](agents.md#choose-what-the-harness-can-do) shows the `builtins` setting and its levels.
+Guarded commands are on when an agent's `builtins` setting is `guarded`. That is the default on `claude-code`, `opencode` and `goose`. [Create and run agents](agents.md#choose-what-the-harness-can-do) shows the `builtins` setting and its levels.
 
 ## How a command is decided
 
