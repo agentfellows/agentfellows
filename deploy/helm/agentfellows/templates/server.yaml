@@ -153,14 +153,13 @@ spec:
               docker pull -q "$FROM/sandbox-edge:$VERSION"
               {{- if .Values.sandbox.claudeCode }}
               # Claude Code is Anthropic's, and no image of ours holds it. With
-              # sandbox.claudeCode its image is finished here: the base carries
-              # the recipe, which installs Claude Code from npm.
+              # sandbox.claudeCode its image is made here: the recipe in this
+              # image installs Claude Code from npm on the base.
               # A machine that cannot get Claude Code still runs the other
               # agents: sh -e does not stop for a command that an if tests.
-              base="$FROM/sandbox-claude-code-base:$VERSION"
+              base="$FROM/sandbox-base:$VERSION"
               finish() {
-                docker pull -q "$base" && docker run --rm --entrypoint cat "$base" /usr/share/agentfellows/claude-code.Dockerfile \
-                  | docker build -q --build-arg "BASE=$base" -t agent-workspace/claude-code:latest -
+                docker pull -q "$base" && docker build -q --build-arg "BASE=$base" -t agent-workspace/claude-code:latest - </usr/share/agentfellows/claude-code.Dockerfile
               }
               if ! finish; then
                 echo "Claude Code's image could not be made, so agents on the claude-code harness will not run here. The other agents are ready. It needs $base and registry.npmjs.org: restart the Pod when it reaches both." >&2

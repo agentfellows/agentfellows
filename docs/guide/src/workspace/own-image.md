@@ -26,6 +26,21 @@ USER node
 docker build -t python-agent:latest .
 ```
 
+## Start from the base
+
+Every release after 0.5.0 also publishes an image named `base`. It holds everything a sandbox needs from Agent Workspace and no agent, so you can add the agent yourself and choose its version:
+
+```dockerfile
+FROM ghcr.io/agentfellows/agent-workspace/base:<version>
+USER root
+RUN npm install -g opencode-ai@1.19.6
+USER node
+```
+
+Replace `<version>` with your `aw`'s version, which `aw version` prints. The same four lines work for Claude Code and pi, with their npm packages. The base already holds `aw-tool` and the start scripts, so the image needs nothing else from us.
+
+The base works with the agents `aw` supports. A new agent also needs code in `aw` to start it, which an image alone can't add.
+
 ## What an image needs
 
 An image needs the following:

@@ -95,10 +95,11 @@ jobs:
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
           docker run --rm --entrypoint /aw local/sandbox-edge:$v version
-          # Claude Code's image is built without Claude Code, with the
-          # recipe that adds it: the system's start below finishes it.
-          docker run --rm local/sandbox-claude-code-base:$v sh -c '! command -v claude && command -v aw-tool'
-          docker run --rm local/sandbox-claude-code-base:$v grep -q '^RUN npm install -g @anthropic-ai/claude-code@[0-9]' /usr/share/agentfellows/claude-code.Dockerfile
+          # The base holds no agent, and nothing about one. The recipe that
+          # adds Claude Code is in the aw image, with a fixed version: the
+          # system's start below builds it on the base.
+          docker run --rm local/sandbox-base:$v sh -c '! command -v claude && ! test -e /usr/share/agentfellows && command -v aw-tool && [ "$(id -un)" = node ]'
+          docker run --rm --entrypoint grep local/aw:$v -q '^RUN npm install -g @anthropic-ai/claude-code@[0-9]' /usr/share/agentfellows/claude-code.Dockerfile
           docker run --rm local/sandbox-opencode:$v sh -c 'command -v opencode && command -v aw-tool'
           docker run --rm local/sandbox-pi:$v sh -c 'command -v pi && command -v aw-pi && command -v aw-tool'
           docker run --rm local/sandbox-goose:$v sh -c 'command -v goose && command -v aw-goose && command -v aw-tool'
@@ -144,7 +145,7 @@ jobs:
       - name: Without Claude Code the other agents are still made ready
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
-          docker rmi "agent-workspace/claude-code:fella-$v" "local/sandbox-claude-code-base:$v"
+          docker rmi "agent-workspace/claude-code:fella-$v" "local/sandbox-base:$v"
           docker compose -f deploy/compose.yaml run --rm sandbox-images > "$RUNNER_TEMP/images.log" 2>&1 || { cat "$RUNNER_TEMP/images.log"; exit 1; }
           cat "$RUNNER_TEMP/images.log"
           grep -q "Claude Code's image could not be made" "$RUNNER_TEMP/images.log"
@@ -237,8 +238,8 @@ jobs:
           start() { helm template af deploy/helm/agentfellows --set origin=http://localhost:7080 "$@"; }
           # An if, since the shell's -e lets a command after ! fail quietly.
           if start | grep claude-code; then exit 1; fi
-          start --set sandbox.claudeCode=true --show-only templates/server.yaml | grep -q 'sandbox-claude-code-base'
-          start --set sandbox.claudeCode=true --set sandbox.apart=true --show-only templates/sandbox-host.yaml | grep -q 'sandbox-claude-code-base'
+          start --set sandbox.claudeCode=true --show-only templates/server.yaml | grep -q 'sandbox-base'
+          start --set sandbox.claudeCode=true --set sandbox.apart=true --show-only templates/sandbox-host.yaml | grep -q 'sandbox-base'
           helm lint deploy/helm/agentfellows --set origin=http://localhost:7080 --set sandbox.claudeCode=true --set sandbox.apart=true
       - name: Start the system
         run: |
