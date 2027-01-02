@@ -16,7 +16,7 @@ GitHub's own runners are past the organization's usage limit, so nothing runs on
 
 ## Steps
 
-1. Set the version in `fella/Cargo.toml`, and move the changelog's entries from Unreleased to it. Merge.
+1. Set the version in `fella/Cargo.toml`, and move the changelog's entries from Unreleased to it. Look at the version of Claude Code in `deploy/images/claude-code.Dockerfile`: `npm view @anthropic-ai/claude-code version` prints the newest, and the `deploy` workflow runs an agent on the one you write. Merge.
 2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`. Wait for the release workflow to make the draft.
 3. On a Mac with Rust, Go, `gh` and agent-workspace checked out beside this repository:
 

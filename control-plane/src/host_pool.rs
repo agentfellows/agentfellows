@@ -392,12 +392,13 @@ impl HostPool {
             ),
             None => (String::new(), String::new(), String::new()),
         };
-        // Claude Code's image: its base is pulled, then built on with the
-        // recipe inside it, which installs Claude Code from npm.
+        // Claude Code's image: the base is pulled, then built on with the
+        // recipe the aw image carries, which installs Claude Code from npm.
         let claude_code = if c.claude_code {
-            let base = format!("{}/sandbox-claude-code-base:{}", c.registry, c.version);
+            let base = format!("{}/sandbox-base:{}", c.registry, c.version);
+            let aw = format!("{}/aw:{}", c.registry, c.version);
             format!(
-                "  - docker pull -q {base}\n  - docker run --rm --entrypoint cat {base} /usr/share/agentfellows/claude-code.Dockerfile | docker build -q --build-arg BASE={base} -t agent-workspace/claude-code:latest -\n"
+                "  - docker pull -q {base}\n  - docker run --rm --entrypoint cat {aw} /usr/share/agentfellows/claude-code.Dockerfile | docker build -q --build-arg BASE={base} -t agent-workspace/claude-code:latest -\n"
             )
         } else {
             String::new()
@@ -882,10 +883,14 @@ mod tests {
             at("docker login ghcr.io -u someone") < at("docker pull -q ghcr.io/agentfellows/aw:")
         );
         assert!(at("docker pull -q ghcr.io/agentfellows/aw:") < at("docker logout ghcr.io"));
-        // Claude Code's image is finished on the host, from its base, while
-        // the host is still signed in.
+        // Claude Code's image is made on the host, on the base, with the
+        // recipe from the aw image, while the host is still signed in.
         assert!(
-            at("docker pull -q ghcr.io/agentfellows/sandbox-claude-code-base:")
+            at("docker pull -q ghcr.io/agentfellows/sandbox-base:")
+                < at("--entrypoint cat ghcr.io/agentfellows/aw:")
+        );
+        assert!(
+            at("--entrypoint cat ghcr.io/agentfellows/aw:")
                 < at("-t agent-workspace/claude-code:latest -")
         );
         assert!(at("-t agent-workspace/claude-code:latest -") < at("docker logout ghcr.io"));

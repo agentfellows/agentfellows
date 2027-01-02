@@ -2,6 +2,12 @@
 
 Every change worth knowing about to the server, its API, `fella` and the SDK, newest first. The format follows [Keep a Changelog](https://keepachangelog.com), and versions will follow [Semantic Versioning](https://semver.org): before 1.0, a minor version may change the API. [agent-shift](shift/CHANGELOG.md) keeps its own.
 
+## Unreleased
+
+### Changed
+
+- **The image `sandbox-claude-code-base` is now `sandbox-base`.** It holds what an agent's image needs and no agent: Linux, Node, git, Python and `aw-tool`. Nothing in it is about Claude Code any more, so its name no longer reads as an image that ships Claude Code. If you turned on `FELLA_CLAUDE_CODE`, `sandbox.claudeCode` or `FELLA_HOST_CLAUDE_CODE`, you have nothing to do: the start pulls the new image and builds Claude Code's on it as before. If you built an image of your own on `sandbox-claude-code-base`, build it on `sandbox-base`. The recipe that adds Claude Code moved from the base into the `aw` image, and it is also in the repository, as `deploy/images/claude-code.Dockerfile` ([RFC 0005](docs/rfcs/0005-a-sandbox-base-for-every-agent.md)).
+
 ## 0.6.5
 
 **Please update: earlier versions have a security gap.**
@@ -81,7 +87,7 @@ A first start on a laptop now shows each step and says what went wrong, and a sy
 
 ## 0.6.0
 
-A server now starts with the four open-source coding harnesses ready, and installs Claude Code only when you ask for it. Fresh server installs work again with this release.
+A server now starts with the three open-source coding harnesses ready, and installs Claude Code only when you ask for it. Fresh server installs work again with this release.
 
 ### Changed
 

@@ -16,6 +16,8 @@ ARG TARGETARCH
 COPY --from=dist $TARGETARCH/aw /usr/local/bin/aw
 COPY LICENSE NOTICE /usr/share/doc/agentfellows/
 COPY --from=dist $TARGETARCH/THIRD-PARTY-LICENSES /usr/share/doc/agentfellows/
+# What a start builds Claude Code's image with, when it was asked to.
+COPY deploy/images/claude-code.Dockerfile /usr/share/agentfellows/claude-code.Dockerfile
 
 ENTRYPOINT ["aw"]
 CMD ["serve"]

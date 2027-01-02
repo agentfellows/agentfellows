@@ -4,10 +4,10 @@
 # They are the images the release's aw was tested with, until
 # agent-workspace publishes its own (its RFC 0024).
 #
-# Claude Code is Anthropic's and is not open source, so no image built here
-# holds it. Its image is built without it, as claude-code-base, and carries
-# the recipe that adds it. Each machine that runs agents finishes the image
-# from npm when it starts (deploy/sandbox-host.yaml).
+# The base is what an agent's image needs, without an agent. Claude Code is
+# Anthropic's and is not open source, so no image built here holds it: each
+# machine that was asked to adds it to the base from npm when it starts
+# (deploy/images/claude-code.Dockerfile, deploy/sandbox-host.yaml).
 #
 # Usage: scripts/sandbox-images.sh AGENT_WORKSPACE PREFIX [--push ARCH...]
 #   scripts/sandbox-images.sh ../agent-workspace local
@@ -20,21 +20,17 @@ prefix="$2"
 shift 2
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' fella/Cargo.toml | head -1)
-names="edge claude-code-base opencode pi goose"
+names="edge base opencode pi goose"
 
-# The line of agent-workspace's Dockerfile that installs Claude Code. It is
-# left out of the base and becomes the recipe.
+# The line of agent-workspace's Dockerfile that installs Claude Code. The
+# base is that Dockerfile without it, so a Dockerfile written another way
+# stops the build here, before an image with Claude Code in it is pushed.
 theirs="$aw/images/claude-code/Dockerfile"
-install=$(grep -E '^RUN npm install -g @anthropic-ai/claude-code(@[0-9.]+)?$' "$theirs") || {
-	echo "$theirs has no line that installs Claude Code" >&2
+install='^RUN npm install -g @anthropic-ai/claude-code(@[0-9.]+)?$'
+if ! grep -qE "$install" "$theirs" || grep -vE "$install" "$theirs" | grep -v '^#' | grep -q 'anthropic-ai/claude-code'; then
+	echo "$theirs does not install Claude Code in the one line expected, so the base cannot be made from it" >&2
 	exit 1
-}
-# A line that names no version would give each machine whichever was newest
-# that day. So the newest is read once, here, and every machine installs it.
-case "$install" in
-*@[0-9]*) ;;
-*) install="$install@$(docker run --rm node:22-slim npm view @anthropic-ai/claude-code version)" ;;
-esac
+fi
 
 push=false
 if [ "${1:-}" = "--push" ]; then
@@ -56,24 +52,13 @@ for arch in $arches; do
 	cp -R "$aw/images/." "$ctx/"
 	(cd "$aw" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags='-s -w' -o "$ctx/edge/aw" ./cmd/aw)
 	(cd "$aw" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags='-s -w' -o "$ctx/shared/aw-tool" ./cmd/aw-tool)
-	# The base: their Dockerfile without the install, plus the recipe.
-	{
-		grep -vE '^RUN npm install -g @anthropic-ai/claude-code' "$theirs"
-		echo 'COPY claude-code/recipe.Dockerfile /usr/share/agentfellows/claude-code.Dockerfile'
-	} >"$ctx/claude-code/base.Dockerfile"
-	# The recipe: what a machine builds on top of the base it pulled. The
-	# install needs root, and the agent runs as node.
-	cat >"$ctx/claude-code/recipe.Dockerfile" <<-EOF
-		ARG BASE
-		FROM \$BASE
-		USER root
-		$install
-		USER node
-	EOF
+	# The base: agent-workspace's Dockerfile for Claude Code, without the
+	# line that installs it.
+	grep -vE "$install" "$theirs" >"$ctx/base.Dockerfile"
 	for name in $names; do
 		case "$name" in
 		edge) dir="$ctx/edge" file="$ctx/edge/Dockerfile" ;;
-		claude-code-base) dir="$ctx" file="$ctx/claude-code/base.Dockerfile" ;;
+		base) dir="$ctx" file="$ctx/base.Dockerfile" ;;
 		*) dir="$ctx" file="$ctx/$name/Dockerfile" ;;
 		esac
 		if $push; then
